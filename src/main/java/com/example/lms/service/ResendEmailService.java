@@ -1,5 +1,6 @@
 package com.example.lms.service;
 
+import com.example.lms.dto.ContactDto;
 import com.example.lms.exception.ApiException;
 import io.netty.channel.ChannelOption;
 import jakarta.annotation.PostConstruct;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientRequestException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
+import org.springframework.web.util.HtmlUtils;
 import reactor.netty.http.client.HttpClient;
 import reactor.util.retry.Retry;
 
@@ -181,6 +183,48 @@ public class ResendEmailService implements PasswordResetEmailService {
             throw new ApiException("Unable to send the verification code. Please try again later.",
                     HttpStatus.INTERNAL_SERVER_ERROR);
         }
+    }
+
+    // "Contact Us" -> Super Admin. reply_to = the visitor, so the Super Admin just presses Reply.
+    @Override
+    public void sendContactNotificationEmail(String toEmail, ContactDto.Request enquiry) {
+        Map<String, Object> payload = Map.of(
+                "from", fromName + " <" + fromEmail + ">",
+                "to", new String[]{toEmail},
+                "reply_to", enquiry.getEmail(),
+                // no line breaks from user input in a mail header
+                "subject", "New contact enquiry from " + enquiry.getName().replaceAll("[\\r\\n]+", " "),
+                "html", buildContactHtml(enquiry)
+        );
+
+        try {
+            webClient.post()
+                    .uri("")
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .bodyValue(payload)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .retryWhen(Retry.backoff(maxRetries, Duration.ofMillis(300))
+                            .filter(this::isRetryable))
+                    .block(Duration.ofMillis(timeoutMs * (maxRetries + 1)));
+        } catch (Exception e) {
+            log.error("Resend contact notification dispatch failed for {}: {}", maskEmail(toEmail), e.getMessage());
+            throw new ApiException("Unable to send the notification.", HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // Every value is visitor input from a public form, so all of it is HTML-escaped.
+    private String buildContactHtml(ContactDto.Request enquiry) {
+        return "<div style=\"font-family:sans-serif\">"
+                + "<h2>New contact enquiry</h2>"
+                + "<p><b>Name:</b> " + HtmlUtils.htmlEscape(enquiry.getName()) + "</p>"
+                + "<p><b>Email:</b> " + HtmlUtils.htmlEscape(enquiry.getEmail()) + "</p>"
+                // white-space:pre-wrap keeps the visitor's line breaks
+                + "<p><b>Message:</b></p>"
+                + "<p style=\"white-space:pre-wrap\">" + HtmlUtils.htmlEscape(enquiry.getMessage()) + "</p>"
+                + "<p>Reply to this e-mail to answer them directly.</p>"
+                + "</div>";
     }
 
     private boolean isRetryable(Throwable throwable) {

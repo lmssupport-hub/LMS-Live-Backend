@@ -1,5 +1,7 @@
 package com.example.lms.service;
 
+import com.example.lms.dto.ContactDto;
+
 public interface PasswordResetEmailService {
 
     void sendResetLinkEmail(String toEmail, String resetLink, int expiryMinutes);
@@ -11,4 +13,7 @@ public interface PasswordResetEmailService {
 
     /** 2FA one-time code. {@code actionLabel} is shown in the mail, e.g. "log in to your account". */
     void sendOtpEmail(String toEmail, String otp, String actionLabel, int expiryMinutes);
+
+    /** "Contact Us" notification. Reply-To is the visitor, so "Reply" in the mail client answers them. */
+    void sendContactNotificationEmail(String toEmail, ContactDto.Request enquiry);
 }

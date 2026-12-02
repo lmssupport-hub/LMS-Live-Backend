@@ -82,6 +82,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/change-password").authenticated()
                         .requestMatchers("/api/auth/logout", "/api/auth/heartbeat").authenticated()
                         .requestMatchers("/api/auth/**").permitAll()
+                        // Public "Contact Us" form - submit only; nothing can be read back.
+                        .requestMatchers(HttpMethod.POST, "/api/contact").permitAll()
                         // Invited person isn't logged in yet when reading invite details / accepting.
                         // Sending an invite (POST /api/invites) stays behind authentication.
                         .requestMatchers(HttpMethod.GET, "/api/invites/*").permitAll()
