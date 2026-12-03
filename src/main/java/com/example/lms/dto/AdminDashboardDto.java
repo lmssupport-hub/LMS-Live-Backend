@@ -34,8 +34,13 @@ public class AdminDashboardDto {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class Response {
-        /** WEEK | MONTH | YEAR */
+        /** WEEK | MONTH | YEAR | CUSTOM (when from/to were sent) */
         private String period;
+        /** yyyy-MM-dd; only for a custom range. */
+        private String from;
+        private String to;
+        /** DAY | WEEK | MONTH: what one point of the charts stands for (custom range). */
+        private String granularity;
         private Series logins;
         private Series newSignups;
         /** Paid course enrollments (course_purchases) of the organization. */

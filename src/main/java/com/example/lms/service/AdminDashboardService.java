@@ -14,7 +14,9 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -27,6 +29,9 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class AdminDashboardService {
 
+    /** Longest custom range the charts accept (days). */
+    static final long MAX_RANGE_DAYS = 366;
+
     /** No heartbeat (sent every ~45 s) for this long = the browser is closed -> offline. */
     private static final int ONLINE_TIMEOUT_SECONDS = 120;
 
@@ -38,14 +43,33 @@ public class AdminDashboardService {
     private record Bucket(LocalDateTime start, LocalDateTime end, String label) { }
 
     @Transactional(readOnly = true)
-    public AdminDashboardDto.Response getDashboard(String periodParam) {
+    public AdminDashboardDto.Response getDashboard(String periodParam, LocalDate fromDate, LocalDate toDate) {
         User user = courseAccess.currentUser();
         if ("LEARNER".equalsIgnoreCase(user.getRole())) {
             throw new ApiException("Learners do not have an admin dashboard.", HttpStatus.FORBIDDEN);
         }
         Long orgId = PackageService.resolveOwnerId(user);
-        String period = normalizePeriod(periodParam);
-        List<Bucket> buckets = buckets(period, LocalDate.now());
+        boolean custom = fromDate != null || toDate != null;
+        String period;
+        String granularity = null;
+        List<Bucket> buckets;
+        if (custom) {
+            if (fromDate == null || toDate == null) {
+                throw new ApiException("Both from and to dates are required.", HttpStatus.BAD_REQUEST);
+            }
+            if (toDate.isBefore(fromDate)) {
+                throw new ApiException("The end date must not be earlier than the start date.", HttpStatus.BAD_REQUEST);
+            }
+            if (ChronoUnit.DAYS.between(fromDate, toDate) + 1 > MAX_RANGE_DAYS) {
+                throw new ApiException("The date range can cover at most " + MAX_RANGE_DAYS + " days.", HttpStatus.BAD_REQUEST);
+            }
+            period = "CUSTOM";
+            granularity = granularityFor(fromDate, toDate);
+            buckets = rangeBuckets(fromDate, toDate, granularity);
+        } else {
+            period = normalizePeriod(periodParam);
+            buckets = buckets(period, LocalDate.now());
+        }
         LocalDateTime from = buckets.get(0).start();
         LocalDateTime to = buckets.get(buckets.size() - 1).end();
 
@@ -71,6 +95,9 @@ public class AdminDashboardService {
 
         return AdminDashboardDto.Response.builder()
                 .period(period)
+                .from(custom ? fromDate.toString() : null)
+                .to(custom ? toDate.toString() : null)
+                .granularity(granularity)
                 .logins(series(buckets, logins))
                 .newSignups(series(buckets, signups))
                 .revenue(series(buckets, revenue))
@@ -125,6 +152,36 @@ public class AdminDashboardService {
                             s.getDayOfMonth() + " " + s.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH)));
                 }
             }
+        }
+        return list;
+    }
+
+    /** Up to 92 days one point per day, up to 182 days one per week, longer ranges one per month. */
+    private static String granularityFor(LocalDate from, LocalDate to) {
+        long days = ChronoUnit.DAYS.between(from, to) + 1;
+        if (days <= 92) return "DAY";
+        if (days <= 182) return "WEEK";
+        return "MONTH";
+    }
+
+    /** Buckets that cover exactly [from, to]; the first / last bucket is clipped to the range. */
+    private static List<Bucket> rangeBuckets(LocalDate from, LocalDate to, String granularity) {
+        boolean multiYear = from.getYear() != to.getYear();
+        DateTimeFormatter dayFmt = DateTimeFormatter.ofPattern(multiYear ? "d MMM yy" : "d MMM", Locale.ENGLISH);
+        DateTimeFormatter monthFmt = DateTimeFormatter.ofPattern(multiYear ? "MMM yy" : "MMM", Locale.ENGLISH);
+        LocalDate endExclusive = to.plusDays(1);
+        List<Bucket> list = new ArrayList<>();
+        LocalDate start = from;
+        while (start.isBefore(endExclusive)) {
+            LocalDate next = switch (granularity) {
+                case "DAY" -> start.plusDays(1);
+                case "WEEK" -> start.plusDays(7);
+                default -> start.withDayOfMonth(1).plusMonths(1);
+            };
+            if (next.isAfter(endExclusive)) next = endExclusive;
+            String label = "MONTH".equals(granularity) ? monthFmt.format(start) : dayFmt.format(start);
+            list.add(new Bucket(start.atStartOfDay(), next.atStartOfDay(), label));
+            start = next;
         }
         return list;
     }
