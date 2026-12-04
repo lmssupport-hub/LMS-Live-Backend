@@ -25,6 +25,22 @@ public class SignUpController {
                 .body(ApiResponse.success("Account created successfully.", response));
     }
 
+    /** Website "Buy Plan": checks the signup form before Payment. Creates nothing. */
+    @PostMapping("/validate")
+    public ResponseEntity<ApiResponse<Void>> validate(@Valid @RequestBody SignUpDto.SignUpRequest request) {
+        signUpService.validate(request);
+        return ResponseEntity.ok(ApiResponse.success("OK", null));
+    }
+
+    /** Website "Buy Plan": payment succeeds first, only then the account exists. */
+    @PostMapping("/with-plan")
+    public ResponseEntity<ApiResponse<SignUpDto.SignUpResponse>> signUpWithPlan(
+            @Valid @RequestBody SignUpDto.PaidSignUpRequest request) {
+        SignUpDto.SignUpResponse response = signUpService.signUpWithPlan(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Account created successfully.", response));
+    }
+
     /** GET /api/auth/signup/admins — Super Admin only. User-table fields only. */
     @GetMapping("/admins")
     @PreAuthorize("hasRole('SUPER_ADMIN')")

@@ -23,6 +23,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import java.util.Locale;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -365,6 +368,15 @@ public class PackageService {
                 .map(this::mapEntityToResponse);
     }
 
+    /** Website Plans page: only Active + "Price" + "Show on website" packages, cheapest first. */
+    @Transactional(readOnly = true)
+    public List<PackageDto.Response> getPublicPlans() {
+        return packageRepository
+                .search("Active", null, true, PageRequest.of(0, 100, Sort.by("price")))
+                .map(this::mapEntityToResponse)
+                .getContent();
+    }
+
     /** Full system feature list (all-false flags). Used by the Super Admin package permission step. */
     @Transactional(readOnly = true)
     public List<PackageDto.FeatureCatalogEntry> getFeatureCatalog() {
@@ -450,8 +462,8 @@ public class PackageService {
 
     private static final int MAX_FAILED_PAYMENTS = 5;
     private static final Duration FAILED_PAYMENT_WINDOW = Duration.ofMinutes(10);
-    /** userId -> {failure count, window start}. Stops brute-forcing the OTP / card check. */
-    private final ConcurrentHashMap<Long, long[]> failedPayments = new ConcurrentHashMap<>();
+    /** "user:ID" or "email:ADDRESS" -> {failure count, window start}. Stops brute-forcing the OTP / card check. */
+    private final ConcurrentHashMap<String, long[]> failedPayments = new ConcurrentHashMap<>();
 
     /**
      * The logged-in company admin buys a package. The server decides everything:
@@ -477,25 +489,48 @@ public class PackageService {
                 .filter(p -> isVisibleToAdmin(p, null))   // published + Active + Price only
                 .orElseThrow(() -> new ApiException("Package not found", HttpStatus.NOT_FOUND));
 
-        verifyTestPayment(userId, request);
+        verifyTestPayment("user:" + userId, request);
 
         // NEW: only reached after a successful payment check, so a failed payment never saves billing.
         saveBillingDetails(user, request.getBilling());
 
         applyPackage(user, pkg);
         userRepository.save(user);
-        failedPayments.remove(userId);
+        failedPayments.remove("user:" + userId);
         return getMySubscription(userId);
     }
 
-    private void verifyTestPayment(Long userId, PackageDto.PurchaseRequest request) {
+    /**
+     * Website "Buy Plan" signup: pays for and assigns the package to an admin being created.
+     * Must run inside the signup transaction, so a failed payment rolls the new user back.
+     */
+    @Transactional
+    public void purchaseForNewAdmin(User user, PackageDto.PurchaseRequest request) {
+        PackageEntity pkg = packageRepository.findById(request.getPackageId())
+                .filter(p -> isVisibleToAdmin(p, null))
+                .orElseThrow(() -> new ApiException("Package not found", HttpStatus.NOT_FOUND));
+        // Without login access the buyer would pay and then be unable to log in.
+        if (!isCategoryEnabled(pkg.getPermissionsJson(), AUTHENTICATION_CATEGORY_ID)) {
+            throw new ApiException("This plan is not available for purchase right now.", HttpStatus.BAD_REQUEST);
+        }
+
+        String key = "email:" + user.getEmail().toLowerCase(Locale.ROOT);
+        verifyTestPayment(key, request);
+
+        saveBillingDetails(user, request.getBilling());
+        applyPackage(user, pkg);
+        userRepository.save(user);
+        failedPayments.remove(key);
+    }
+
+    private void verifyTestPayment(String payerKey, PackageDto.PurchaseRequest request) {
         if (!paymentTestMode) {
             // No real gateway connected and test mode is off -> never grant a package for free.
             throw new ApiException("Online payment is not available right now.", HttpStatus.SERVICE_UNAVAILABLE);
         }
 
         long now = System.currentTimeMillis();
-        long[] state = failedPayments.compute(userId, (k, v) ->
+        long[] state = failedPayments.compute(payerKey, (k, v) ->
                 (v == null || now - v[1] > FAILED_PAYMENT_WINDOW.toMillis()) ? new long[]{0, now} : v);
         if (state[0] >= MAX_FAILED_PAYMENTS) {
             throw new RateLimitExceededException("Too many failed payment attempts. Please try again later.");

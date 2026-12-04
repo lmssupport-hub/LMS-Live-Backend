@@ -1,4 +1,5 @@
 package com.example.lms.dto;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -58,6 +59,18 @@ public class SignUpDto {
         public void setEmail(String email) {
             this.email = email;
         }
+    }
+
+    /** Body of POST /api/auth/signup/with-plan: account details + payment for the chosen plan. */
+    @Data
+    @NoArgsConstructor
+    public static class PaidSignUpRequest {
+        @NotNull(message = "Account details are required.")
+        @Valid
+        private SignUpRequest signup;
+        @NotNull(message = "Payment details are required.")
+        @Valid
+        private PackageDto.PurchaseRequest payment;
     }
 
     @Data
