@@ -54,6 +54,7 @@ public class CourseService {
     private final CoursePurchaseRepository coursePurchaseRepository;
     private final Cloudinary cloudinary;
     private final CourseAccessService courseAccess;
+    private final CourseCertificateService courseCertificateService;
 
     public CourseService(CourseRepository courseRepository,
                          UserRepository userRepository,
@@ -61,7 +62,8 @@ public class CourseService {
                          EnrollmentRepository enrollmentRepository,
                          CoursePurchaseRepository coursePurchaseRepository,
                          Cloudinary cloudinary,
-                         CourseAccessService courseAccess) {
+                         CourseAccessService courseAccess,
+                         CourseCertificateService courseCertificateService) {
         this.courseRepository = courseRepository;
         this.userRepository = userRepository;
         this.sectionRepository = sectionRepository;
@@ -69,6 +71,7 @@ public class CourseService {
         this.coursePurchaseRepository = coursePurchaseRepository;
         this.cloudinary = cloudinary;
         this.courseAccess = courseAccess;
+        this.courseCertificateService = courseCertificateService;
     }
 
     @Transactional
@@ -261,6 +264,7 @@ public class CourseService {
         // children first, parent last
         int removedEnrollments = enrollmentRepository.deleteByCourseId(courseId);
         int removedSections = sectionRepository.deleteByCourseId(courseId);
+        courseCertificateService.deleteForCourse(courseId); // the course's own certificate setup
         courseRepository.deleteById(courseId);
 
         try {

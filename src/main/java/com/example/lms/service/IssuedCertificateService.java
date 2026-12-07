@@ -39,20 +39,20 @@ public class IssuedCertificateService {
     private final CourseRepository courseRepository;
     private final OrganizationDetailsRepository organizationRepository;
     private final IssuedCertificateRepository certificateRepository;
-    private final CertificateTemplateService templateService;
+    private final CourseCertificateService courseCertificateService;
 
     public IssuedCertificateService(CourseAccessService courseAccess,
                                     EnrollmentRepository enrollmentRepository,
                                     CourseRepository courseRepository,
                                     OrganizationDetailsRepository organizationRepository,
                                     IssuedCertificateRepository certificateRepository,
-                                    CertificateTemplateService templateService) {
+                                    CourseCertificateService courseCertificateService) {
         this.courseAccess = courseAccess;
         this.enrollmentRepository = enrollmentRepository;
         this.courseRepository = courseRepository;
         this.organizationRepository = organizationRepository;
         this.certificateRepository = certificateRepository;
-        this.templateService = templateService;
+        this.courseCertificateService = courseCertificateService;
     }
 
     /** The caller's certificates, newest first (issues any that are missing first). */
@@ -60,6 +60,7 @@ public class IssuedCertificateService {
     public List<MyCertificateDto.ListItem> listMine() {
         User learner = courseAccess.currentUser();
         syncCompleted(learner);
+        LocalDateTime now = LocalDateTime.now();
         return certificateRepository.findByUserIdOrderByIssuedAtDescIdDesc(learner.getId()).stream()
                 .map(c -> MyCertificateDto.ListItem.builder()
                         .id(c.getId())
@@ -67,6 +68,8 @@ public class IssuedCertificateService {
                         .courseName(c.getCourseName())
                         .certificateNumber(c.getCertificateNumber())
                         .issuedAt(c.getIssuedAt())
+                        .expiresAt(c.getExpiresAt())
+                        .expired(CertificateValidity.isExpired(c.getExpiresAt(), now))
                         .build())
                 .toList();
     }
@@ -85,9 +88,10 @@ public class IssuedCertificateService {
                 .organizationName(c.getOrganizationName())
                 .certificateNumber(c.getCertificateNumber())
                 .issuedAt(c.getIssuedAt())
-                .template(templateService.findForOrganization(c.getOrganizationId())
-                        .map(CertificateTemplateMapper::toResponse)
-                        .orElse(null))
+                .expiresAt(c.getExpiresAt())
+                .expired(CertificateValidity.isExpired(c.getExpiresAt(), LocalDateTime.now()))
+                // the course's own design when it has one, otherwise the organization's
+                .template(courseCertificateService.resolveTemplate(c.getOrganizationId(), c.getCourseId()).orElse(null))
                 .build();
     }
 
@@ -121,6 +125,9 @@ public class IssuedCertificateService {
         c.setOrganizationName(organizationRepository.findByUserId(organizationId)
                 .map(o -> o.getOrganizationName()).orElse(null));
         c.setIssuedAt(completedAt);
+        // Expiry = issue date + the validity of the course's setup (or the organization's); no validity = never expires.
+        courseCertificateService.resolveTemplate(organizationId, course.getId())
+                .ifPresent(t -> c.setExpiresAt(CertificateValidity.expiryOf(completedAt, t.getValidityValue(), t.getValidityUnit())));
         // Per-organization number: every organization counts 1, 2, 3... on its own.
         // The organization is locked while the next number is taken, so the same number is never given twice.
         certificateRepository.lockOrganization(organizationId);

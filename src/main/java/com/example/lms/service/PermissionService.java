@@ -50,6 +50,7 @@ public class PermissionService {
     public static final String COURSE_CREATE = "COURSE_MGMT_CREATE_COURSE";
     public static final String COURSE_LIST = "COURSE_MGMT_COURSE_LIST";
     public static final String COURSE_ORGANIZE = "COURSE_MGMT_ORGANIZE_MODULES";
+    public static final String COURSE_CERTIFICATE = "COURSE_MGMT_CERTIFICATE";
     public static final String CONTENT_MULTIMEDIA = "CONTENT_MGMT_MULTIMEDIA";
     public static final String CONTENT_EBOOK = "CONTENT_MGMT_EBOOK";
     public static final String ENROLL_UNENROLL = "ENROLLMENT_ENROLL_UNENROLL";

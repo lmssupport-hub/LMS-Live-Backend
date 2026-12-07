@@ -66,7 +66,7 @@ public class CertificateTemplateService {
         User admin = courseAccess.currentUser();
         Long organizationId = courseAccess.currentOrganizationId();
 
-        validateTags(request);
+        validate(request);
 
         CertificateTemplateEntity entity = repository.findByOrganizationId(organizationId).orElse(null);
         if (entity == null) {
@@ -87,8 +87,14 @@ public class CertificateTemplateService {
     // application level validation: rules that need the whole design
     // ------------------------------------------------------------------
 
+    /** Whole-design rules shared by the organization design and every course design. */
+    static void validate(CertificateTemplateDto.SaveRequest request) {
+        validateTags(request);
+        CertificateValidity.validate(request.getValidityValue(), request.getValidityUnit());
+    }
+
     /** Required tags must appear somewhere; a tag-like word that is not a real tag is a typo. */
-    private void validateTags(CertificateTemplateDto.SaveRequest r) {
+    private static void validateTags(CertificateTemplateDto.SaveRequest r) {
         Set<String> used = new LinkedHashSet<>();
         Set<String> unknown = new LinkedHashSet<>();
         for (String text : List.of(r.getTitle(), r.getSubtitle(), r.getBody(), r.getFooterNote(),

@@ -27,6 +27,8 @@ public final class CertificateTemplateMapper {
         entity.setBackgroundImage(blankToNull(request.getBackgroundImage()));
         entity.setLogo(blankToNull(request.getLogo()));
         entity.setSignature(blankToNull(request.getSignature()));
+        entity.setValidityValue(request.getValidityValue());
+        entity.setValidityUnit(request.getValidityUnit());
     }
 
     public static CertificateTemplateDto.Response toResponse(CertificateTemplateEntity e) {
@@ -47,6 +49,8 @@ public final class CertificateTemplateMapper {
                 .backgroundImage(e.getBackgroundImage())
                 .logo(e.getLogo())
                 .signature(e.getSignature())
+                .validityValue(e.getValidityValue())
+                .validityUnit(e.getValidityUnit())
                 .updatedAt(e.getUpdatedAt())
                 .build();
     }

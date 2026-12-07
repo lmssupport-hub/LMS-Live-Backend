@@ -67,6 +67,14 @@ public class IssuedCertificateEntity {
     @Column(name = "issued_at", nullable = false)
     private LocalDateTime issuedAt;
 
+    /**
+     * When the certificate stops being valid = issued_at + the validity set for the course (or organization) at the
+     * moment it was issued. Null = never expires (also every certificate issued before validity existed).
+     * Fixed at issue time, so changing the validity later does not move certificates that are already issued.
+     */
+    @Column(name = "expires_at")
+    private LocalDateTime expiresAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

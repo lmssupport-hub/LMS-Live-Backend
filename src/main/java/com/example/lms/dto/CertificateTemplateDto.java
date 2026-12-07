@@ -1,5 +1,7 @@
 package com.example.lms.dto;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -90,6 +92,14 @@ public class CertificateTemplateDto {
         @Size(max = 3_000_000, message = "The signature is too large. Use a smaller image.")
         @Pattern(regexp = IMAGE_DATA_URL, message = "The signature must be a PNG, JPG, WebP or SVG image.")
         private String signature;
+
+        /** How long the certificate stays valid after it is issued. null (with validityUnit null) = never expires. */
+        @Min(value = 1, message = "Validity must be at least 1.")
+        @Max(value = 999, message = "Validity must be at most 999.")
+        private Integer validityValue;
+
+        @Pattern(regexp = "^(DAYS|MONTHS|YEARS)$", message = "Validity unit must be days, months or years.")
+        private String validityUnit;
     }
 
     /** The saved design. */
@@ -114,6 +124,8 @@ public class CertificateTemplateDto {
         private String backgroundImage;
         private String logo;
         private String signature;
+        private Integer validityValue;
+        private String validityUnit;
         private LocalDateTime updatedAt;
     }
 }

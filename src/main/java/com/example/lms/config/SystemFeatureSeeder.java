@@ -20,6 +20,8 @@ public class SystemFeatureSeeder implements ApplicationRunner {
         seed("COURSE_MGMT_CREATE_COURSE", "COURSE_MGMT", "Course Management", "Create Course", 20);
         seed("COURSE_MGMT_COURSE_LIST", "COURSE_MGMT", "Course Management", "Course List", 21);
         seed("COURSE_MGMT_ORGANIZE_MODULES", "COURSE_MGMT", "Course Management", "Organize Modules", 22);
+        // read = open a course's certificate screen, update = save its design + validity, delete = remove it (back to the organization design)
+        seed("COURSE_MGMT_CERTIFICATE", "COURSE_MGMT", "Course Management", "Course Certificate", 23);
 
         seed("CONTENT_MGMT_MULTIMEDIA", "CONTENT_MGMT", "Content Management", "Multimedia", 30);
         seed("CONTENT_MGMT_EBOOK", "CONTENT_MGMT", "Content Management", "Ebook", 31);

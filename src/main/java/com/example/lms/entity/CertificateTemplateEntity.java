@@ -91,6 +91,14 @@ public class CertificateTemplateEntity {
     @Column(name = "signature", columnDefinition = "TEXT")
     private String signature;
 
+    /** How long a certificate stays valid after it is issued (with validity_unit). Both null = never expires. */
+    @Column(name = "validity_value")
+    private Integer validityValue;
+
+    /** DAYS | MONTHS | YEARS */
+    @Column(name = "validity_unit", length = 10)
+    private String validityUnit;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

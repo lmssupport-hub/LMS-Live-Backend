@@ -21,6 +21,10 @@ public class MyCertificateDto {
         private String courseName;
         private String certificateNumber;
         private LocalDateTime issuedAt;
+        /** null = never expires. */
+        private LocalDateTime expiresAt;
+        /** true once expiresAt has passed. */
+        private boolean expired;
     }
 
     /**
@@ -39,6 +43,10 @@ public class MyCertificateDto {
         private String organizationName;
         private String certificateNumber;
         private LocalDateTime issuedAt;
+        /** null = never expires. */
+        private LocalDateTime expiresAt;
+        /** true once expiresAt has passed. */
+        private boolean expired;
         private CertificateTemplateDto.Response template;
     }
 }
