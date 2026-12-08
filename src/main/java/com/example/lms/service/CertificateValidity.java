@@ -4,6 +4,7 @@ import com.example.lms.exception.ApiException;
 import org.springframework.http.HttpStatus;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Set;
 
 /**
@@ -40,6 +41,31 @@ public final class CertificateValidity {
     /** True when the certificate has an expiry and it has already passed. */
     public static boolean isExpired(LocalDateTime expiresAt, LocalDateTime now) {
         return expiresAt != null && now.isAfter(expiresAt);
+    }
+
+    /** "Expiring soon" starts this many calendar days before the expiry date. */
+    public static final int EXPIRING_SOON_DAYS = 3;
+
+    public enum Status { ACTIVE, EXPIRING_SOON, EXPIRED, OVERDUE }
+
+    /**
+     * daysLeft: calendar days until the expiry date (0 = expires today or already expired), null = never expires.
+     * overdueDays: calendar days past the expiry date, 0 unless OVERDUE.
+     */
+    public record State(Status status, Long daysLeft, long overdueDays) {
+    }
+
+    /** EXPIRED = the expiry passed today; OVERDUE = it passed on an earlier date. */
+    public static State stateOf(LocalDateTime expiresAt, LocalDateTime now) {
+        if (expiresAt == null) {
+            return new State(Status.ACTIVE, null, 0);
+        }
+        long days = ChronoUnit.DAYS.between(now.toLocalDate(), expiresAt.toLocalDate());
+        if (isExpired(expiresAt, now)) {
+            long overdue = -days;
+            return new State(overdue > 0 ? Status.OVERDUE : Status.EXPIRED, 0L, overdue);
+        }
+        return new State(days <= EXPIRING_SOON_DAYS ? Status.EXPIRING_SOON : Status.ACTIVE, days, 0);
     }
 
     /** value and unit must be given together (or both left empty = never expires). */

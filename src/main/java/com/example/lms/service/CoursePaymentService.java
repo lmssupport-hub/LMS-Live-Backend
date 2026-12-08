@@ -6,6 +6,7 @@ import com.example.lms.entity.CoursePurchaseEntity;
 import com.example.lms.entity.EnrollmentEntity;
 import com.example.lms.entity.EnrollmentStatus;
 import com.example.lms.entity.InvoiceEntity;
+import com.example.lms.entity.IssuedCertificateEntity;
 import com.example.lms.entity.User;
 import com.example.lms.exception.ApiException;
 import com.example.lms.exception.RateLimitExceededException;
@@ -30,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Learner pays for a PAID course and is enrolled in the same transaction.
+ * An enrolled learner pays again only to renew an expired certificate; that payment restarts the course.
  *
  * This is deliberately NOT the package payment (PackageService.purchasePackage):
  * that one is for the company admin buying a package; this one is for a learner buying a course.
@@ -59,17 +61,20 @@ public class CoursePaymentService {
     private final CoursePurchaseRepository purchaseRepository;
     private final InvoiceSettingService invoiceSettings;
     private final InvoiceService invoiceService;
+    private final CertificateRenewalService renewalService;
 
     public CoursePaymentService(CourseAccessService courseAccess,
                                 EnrollmentRepository enrollmentRepository,
                                 CoursePurchaseRepository purchaseRepository,
                                 InvoiceSettingService invoiceSettings,
-                                InvoiceService invoiceService) {
+                                InvoiceService invoiceService,
+                                CertificateRenewalService renewalService) {
         this.courseAccess = courseAccess;
         this.enrollmentRepository = enrollmentRepository;
         this.purchaseRepository = purchaseRepository;
         this.invoiceSettings = invoiceSettings;
         this.invoiceService = invoiceService;
+        this.renewalService = renewalService;
     }
 
     /** Data for the Payment page's Order Summary. Only a PUBLISHED, PAID course of the caller's own organization. */
@@ -88,7 +93,9 @@ public class CoursePaymentService {
                 .taxAmount(bill.taxAmount())
                 .pricesIncludeTax(bill.pricesIncludeTax())
                 .total(bill.total())
-                .alreadyEnrolled(enrollmentRepository.existsByCourseIdAndUserId(courseId, user.getId()))
+                // "already enrolled" stops the payment page; a renewal payment must get through
+                .alreadyEnrolled(enrollmentRepository.existsByCourseIdAndUserId(courseId, user.getId())
+                        && !renewalService.hasCertificateAwaitingRenewal(user.getId(), courseId))
                 .build();
     }
 
@@ -98,7 +105,10 @@ public class CoursePaymentService {
         User user = courseAccess.currentUser();
         CourseEntity course = requirePayableCourse(user, courseId);
 
-        if (enrollmentRepository.existsByCourseIdAndUserId(courseId, user.getId())) {
+        Optional<IssuedCertificateEntity> renewal =
+                renewalService.lockCertificateAwaitingRenewal(user.getId(), courseId);
+        boolean enrolled = enrollmentRepository.existsByCourseIdAndUserId(courseId, user.getId());
+        if (enrolled && renewal.isEmpty()) {
             throw new ApiException("You are already enrolled in this course.", HttpStatus.CONFLICT);
         }
 
@@ -108,17 +118,20 @@ public class CoursePaymentService {
         TaxCalculator.Breakdown bill = billFor(course);   // price + tax from the DB, never from the request
         CoursePurchaseEntity purchase = purchaseRepository.save(toPurchase(user, course, bill, request.getBilling(), now));
 
-        try {
-            enrollmentRepository.saveAndFlush(EnrollmentEntity.builder()
-                    .courseId(courseId)
-                    .userId(user.getId())
-                    .enrolledAt(now)
-                    .progressPercent(0)
-                    .status(EnrollmentStatus.NOT_STARTED)
-                    .build());
-        } catch (DataIntegrityViolationException e) {
-            throw new ApiException("You are already enrolled in this course. Please refresh.", HttpStatus.CONFLICT);
+        if (!enrolled) {
+            try {
+                enrollmentRepository.saveAndFlush(EnrollmentEntity.builder()
+                        .courseId(courseId)
+                        .userId(user.getId())
+                        .enrolledAt(now)
+                        .progressPercent(0)
+                        .status(EnrollmentStatus.NOT_STARTED)
+                        .build());
+            } catch (DataIntegrityViolationException e) {
+                throw new ApiException("You are already enrolled in this course. Please refresh.", HttpStatus.CONFLICT);
+            }
         }
+        renewal.ifPresent(renewalService::start);
 
         // same transaction: purchase + enrollment + invoice (+ next invoice number) are saved together
         Optional<InvoiceEntity> invoice = invoiceService.issueFor(purchase);

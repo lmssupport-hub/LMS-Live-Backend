@@ -35,4 +35,11 @@ public class MyCertificateController {
     public ResponseEntity<ApiResponse<MyCertificateDto.Detail>> get(@PathVariable Long certificateId) {
         return ResponseEntity.ok(ApiResponse.success("Certificate fetched successfully.", service.getMine(certificateId)));
     }
+
+    @PostMapping("/{certificateId}/renew")
+    @Operation(summary = "Renew an expired certificate: restarts the course for the learner")
+    public ResponseEntity<ApiResponse<Void>> renew(@PathVariable Long certificateId) {
+        service.renew(certificateId);
+        return ResponseEntity.ok(ApiResponse.success("Course restarted. Complete it to get your new certificate.", null));
+    }
 }

@@ -8,7 +8,6 @@ import com.example.lms.entity.User;
 import org.springframework.data.jpa.repository.Lock;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,6 +16,12 @@ public interface IssuedCertificateRepository extends JpaRepository<IssuedCertifi
     List<IssuedCertificateEntity> findByUserIdOrderByIssuedAtDescIdDesc(Long userId);
 
     Optional<IssuedCertificateEntity> findByIdAndUserId(Long id, Long userId);
+
+    Optional<IssuedCertificateEntity> findByUserIdAndCourseId(Long userId, Long courseId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from IssuedCertificateEntity c where c.userId = :userId and c.courseId = :courseId")
+    Optional<IssuedCertificateEntity> lockByUserIdAndCourseId(@Param("userId") Long userId, @Param("courseId") Long courseId);
 
     boolean existsByUserIdAndCourseId(Long userId, Long courseId);
 
@@ -31,8 +36,4 @@ public interface IssuedCertificateRepository extends JpaRepository<IssuedCertifi
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :organizationId")
     Optional<User> lockOrganization(@Param("organizationId") Long organizationId);
-
-    /** Course ids the learner already has a certificate for. */
-    @Query("select c.courseId from IssuedCertificateEntity c where c.userId = :userId")
-    Set<Long> findCourseIdsByUserId(@Param("userId") Long userId);
 }

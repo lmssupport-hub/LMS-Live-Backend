@@ -25,6 +25,15 @@ public class MyCertificateDto {
         private LocalDateTime expiresAt;
         /** true once expiresAt has passed. */
         private boolean expired;
+        /** ACTIVE | EXPIRING_SOON | EXPIRED | OVERDUE */
+        private String status;
+        /** null = never expires. */
+        private Long daysLeft;
+        private long overdueDays;
+        /** The learner pressed Renew and has not completed the course again yet. */
+        private boolean renewalInProgress;
+        /** Paid course with an expired certificate: Renew goes to the payment page first. */
+        private boolean paymentRequired;
     }
 
     /**

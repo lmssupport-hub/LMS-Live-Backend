@@ -9,7 +9,8 @@ import java.time.LocalDateTime;
 
 /**
  * A certificate a learner has EARNED by completing a course (shown on "My Certificate").
- * One per learner per course: UNIQUE(user_id, course_id).
+ * One per learner per course: UNIQUE(user_id, course_id). A renewal re-issues this row with a new number and new
+ * dates; the replaced certificate is kept in certificate_history.
  *
  * The learner / course / organization names are copied here when the certificate is issued, so the
  * certificate keeps reading the same even if the course is renamed or deleted later. The design
@@ -74,6 +75,13 @@ public class IssuedCertificateEntity {
      */
     @Column(name = "expires_at")
     private LocalDateTime expiresAt;
+
+    /**
+     * Set when the learner presses Renew on an expired certificate (the course progress is reset then).
+     * Cleared when the course is completed again and the certificate is re-issued. Null = no renewal running.
+     */
+    @Column(name = "renewal_started_at")
+    private LocalDateTime renewalStartedAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
