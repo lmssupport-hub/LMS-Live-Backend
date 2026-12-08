@@ -25,7 +25,6 @@ public class SystemFeatureSeeder implements ApplicationRunner {
 
         seed("CONTENT_MGMT_MULTIMEDIA", "CONTENT_MGMT", "Content Management", "Multimedia", 30);
         seed("CONTENT_MGMT_EBOOK", "CONTENT_MGMT", "Content Management", "Ebook", 31);
-        seed("CONTENT_MGMT_ORGANIZE_MODULES", "CONTENT_MGMT", "Content Management", "Organize Modules", 32);
 
         seed("ENROLLMENT_ENROLL_UNENROLL", "ENROLLMENT", "Enrollment", "Enroll/Unroll in Course", 40);
         seed("ENROLLMENT_ENROLLED_LIST", "ENROLLMENT", "Enrollment", "Enrolled Course List", 41);
@@ -33,8 +32,19 @@ public class SystemFeatureSeeder implements ApplicationRunner {
         // read = open the page / list, update = edit profile + change status, delete = delete users
         seed("USER_MGMT_ALL_USERS", "USER_MGMT", "User Management", "All Users", 50);
 
-        // read = open the designer, update = save the template
-        seed("CERTIFICATE_MGMT_TEMPLATE", "CERTIFICATE_MGMT", "Certificate Designer", "Certificate Designer", 60);
+        // Removed features: switched off in databases that already have them, so they vanish from the
+        // Package / Role permission screens (rows are kept, so saved packages and roles stay readable).
+        retire("CERTIFICATE_MGMT_TEMPLATE");        // old sidebar "Certificate Designer" (now: Organize > Add Activity > Certificate)
+        retire("CONTENT_MGMT_ORGANIZE_MODULES");    // duplicate of COURSE_MGMT_ORGANIZE_MODULES, never checked anywhere
+    }
+
+    private void retire(String id) {
+        systemFeatureRepository.findById(id).ifPresent(entity -> {
+            if (entity.isActive()) {
+                entity.setActive(false);
+                systemFeatureRepository.save(entity);
+            }
+        });
     }
 
     private void seed(String id, String categoryId, String categoryName, String name, int displayOrder) {

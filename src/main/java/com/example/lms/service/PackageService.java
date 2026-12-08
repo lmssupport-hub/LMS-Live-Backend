@@ -181,10 +181,16 @@ public class PackageService {
             return List.of();
         }
 
+        // Features that were removed from the system (inactive) may still sit inside an old saved package.
+        Set<String> activeFeatureIds = systemFeatureRepository.findByActiveTrueOrderByCategoryIdAsc().stream()
+                .map(SystemFeatureEntity::getId)
+                .collect(Collectors.toSet());
+
         List<PackageDto.Category> result = new ArrayList<>();
         for (PackageDto.Category c : categories) {
             if (c.getFeatures() == null) continue;
             List<PackageDto.Feature> kept = c.getFeatures().stream()
+                    .filter(f -> activeFeatureIds.contains(f.getId()))
                     .filter(f -> f.getPermissions() != null && anyOn(f.getPermissions()))
                     .collect(Collectors.toList());
             if (kept.isEmpty()) continue;
