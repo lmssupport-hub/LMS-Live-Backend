@@ -4,6 +4,7 @@ import com.example.lms.dto.ContactDto;
 import com.example.lms.exception.ApiException;
 import io.netty.channel.ChannelOption;
 import jakarta.annotation.PostConstruct;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -22,6 +23,7 @@ import java.util.Map;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class ResendEmailService implements PasswordResetEmailService {
 
     @Value("${resend.api-key}")
@@ -41,6 +43,8 @@ public class ResendEmailService implements PasswordResetEmailService {
 
     @Value("${resend.max-retries:1}")
     private int maxRetries;
+
+    private final InviteEmailTemplate inviteEmailTemplate;
 
     private WebClient webClient;
 
@@ -102,13 +106,14 @@ public class ResendEmailService implements PasswordResetEmailService {
     // webClient/retry/timeout plumbing as sendResetLinkEmail above.
     @Override
     public void sendInviteEmail(String toEmail, String signupLink, String roleName, int expiryMinutes) {
-        String subject = "You're invited to join the team on LMS";
-        String html = buildInviteHtml(signupLink, roleName, expiryMinutes);
+        String subject = "Invitation for joining our team";
+        String html = inviteEmailTemplate.html(signupLink, roleName, expiryMinutes);
         Map<String, Object> payload = Map.of(
                 "from", fromName + " <" + fromEmail + ">",
                 "to", new String[]{toEmail},
                 "subject", subject,
-                "html", html
+                "html", html,
+                "text", inviteEmailTemplate.text(signupLink, roleName, expiryMinutes)
         );
 
         try {
@@ -258,20 +263,6 @@ public class ResendEmailService implements PasswordResetEmailService {
                 + "<p>Or copy and paste this link into your browser:<br>" + resetLink + "</p>"
                 + "<p>This link expires in " + expiryMinutes + " minutes. "
                 + "If you did not request this, you can ignore this email.</p>"
-                + "</div>";
-    }
-
-    private String buildInviteHtml(String signupLink, String roleName, int expiryMinutes) {
-        int expiryHours = Math.max(1, expiryMinutes / 60);
-        return "<div style=\"font-family:sans-serif\">"
-                + "<h2>You're invited</h2>"
-                + "<p>You've been invited to join the team as <b>" + roleName + "</b>.</p>"
-                + "<p><a href=\"" + signupLink + "\" "
-                + "style=\"display:inline-block;padding:10px 20px;background:#2563eb;"
-                + "color:#ffffff;text-decoration:none;border-radius:6px;\">Accept Invite &amp; Sign Up</a></p>"
-                + "<p>Or copy and paste this link into your browser:<br>" + signupLink + "</p>"
-                + "<p>This link expires in " + expiryHours + " hours. "
-                + "If you weren't expecting this, you can ignore this email.</p>"
                 + "</div>";
     }
 
