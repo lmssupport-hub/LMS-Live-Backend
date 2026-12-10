@@ -6,18 +6,25 @@ import com.example.lms.exception.ApiException;
 import com.example.lms.repository.UserRepository;
 import com.example.lms.util.CommonPasswordChecker;
 import com.example.lms.util.PhoneValidationUtil;
+import com.example.lms.util.SearchInput;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Set;
+
 @Service
 @RequiredArgsConstructor
 public class SignUpService {
+    /** Fields the admin list may be sorted by (anything else in ?sort= is ignored). */
+    private static final Set<String> ADMIN_SORT_FIELDS = Set.of("id", "createdAt", "firstName", "lastName", "email", "active");
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final PackageService packageService;
@@ -114,7 +121,10 @@ public class SignUpService {
             case "Inactive" -> Boolean.FALSE;
             default -> null;
         };
-        return userRepository.findAdmins(search, active, pageable).map(this::toAdminSummary);
+        // search: wildcards escaped; sort: only whitelisted fields (a client can not sort by "password" etc.)
+        String term = (search == null || search.isBlank()) ? null : SearchInput.escapeLike(search);
+        Pageable safe = SearchInput.safePageable(pageable, ADMIN_SORT_FIELDS, Sort.by(Sort.Direction.DESC, "createdAt"));
+        return userRepository.findAdmins(term, active, safe).map(this::toAdminSummary);
     }
 
     private SignUpDto.AdminSummary toAdminSummary(User u) {

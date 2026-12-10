@@ -24,6 +24,14 @@ public interface QuestionRepository extends JpaRepository<QuestionEntity, Long> 
     @EntityGraph(attributePaths = "options")
     Optional<QuestionEntity> findByQuestionSectionIdAndIdempotencyKey(Long questionSectionId, String idempotencyKey);
 
+    /** One visible question of a bank (with its options) - used by the learner autosave so it does not load the whole bank. */
+    @EntityGraph(attributePaths = "options")
+    @Query("SELECT q FROM QuestionEntity q WHERE q.id = :id AND q.hidden = false AND q.questionSection.questionBank.id = :bankId")
+    Optional<QuestionEntity> findVisibleInBank(@Param("id") Long id, @Param("bankId") Long bankId);
+
+    @Query("SELECT COUNT(q) FROM QuestionEntity q WHERE q.hidden = false AND q.questionSection.questionBank.id = :bankId")
+    long countVisibleInBank(@Param("bankId") Long bankId);
+
     /** Bank-scoped lookup so a caller can never pull questions from another Question Bank. */
     @EntityGraph(attributePaths = "options")
     @Query("SELECT q FROM QuestionEntity q WHERE q.id IN :ids AND q.questionSection.questionBank.id = :bankId")

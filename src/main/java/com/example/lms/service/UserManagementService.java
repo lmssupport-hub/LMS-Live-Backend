@@ -6,6 +6,7 @@ import com.example.lms.dto.UserManagementDto;
 import com.example.lms.entity.User;
 import com.example.lms.exception.ApiException;
 import com.example.lms.repository.UserRepository;
+import com.example.lms.util.SearchInput;
 import lombok.RequiredArgsConstructor;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -73,7 +74,7 @@ public class UserManagementService {
         User actor = requireManager(actorId);
 
         String statusFilter = normaliseStatusFilter(status);
-        String term = search == null ? null : search.trim();
+        String term = SearchInput.escapeLike(search); // LIKE wildcards escaped (the query says ESCAPE '!')
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
 

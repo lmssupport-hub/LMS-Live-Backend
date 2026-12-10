@@ -21,9 +21,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
            "AND u.companyAdminId IS NULL AND u.deletedAt IS NULL " +
            "AND (:active IS NULL OR u.active = :active) " +
            "AND (:search IS NULL OR :search = '' " +
-           "     OR LOWER(u.firstName) LIKE LOWER(CONCAT('%', :search, '%')) " +
-           "     OR LOWER(u.lastName)  LIKE LOWER(CONCAT('%', :search, '%')) " +
-           "     OR LOWER(u.email)     LIKE LOWER(CONCAT('%', :search, '%')))")
+           "     OR LOWER(u.firstName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '!' " +
+           "     OR LOWER(u.lastName)  LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '!' " +
+           "     OR LOWER(u.email)     LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '!')")
     Page<User> findAdmins(@Param("search") String search, @Param("active") Boolean active, Pageable pageable);
 
     // Super Admin > Admins: a company's own ADMIN (never an invited team member, never a deleted one).
@@ -83,10 +83,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // ------------------------------------------------------------------
     @Query("SELECT u FROM User u WHERE u.companyAdminId = :ownerId AND u.deletedAt IS NULL " +
            "AND (:search IS NULL OR :search = '' " +
-           "     OR LOWER(CONCAT(u.firstName, ' ', u.lastName)) LIKE LOWER(CONCAT('%', :search, '%')) " +
-           "     OR LOWER(u.email) LIKE LOWER(CONCAT('%', :search, '%')) " +
-           "     OR LOWER(u.role) LIKE LOWER(CONCAT('%', :search, '%')) " +
-           "     OR LOWER(u.department) LIKE LOWER(CONCAT('%', :search, '%'))) " +
+           "     OR LOWER(CONCAT(u.firstName, ' ', u.lastName)) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '!' " +
+           "     OR LOWER(u.email) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '!' " +
+           "     OR LOWER(u.role) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '!' " +
+           "     OR LOWER(u.department) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '!') " +
            "AND (:status IS NULL OR :status = '' " +
            "     OR (:status = 'Inactive' AND u.active = false) " +
            "     OR (:status = 'Suspended' AND u.active = true " +

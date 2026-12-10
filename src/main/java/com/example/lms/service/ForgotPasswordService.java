@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 
@@ -30,6 +31,7 @@ public class ForgotPasswordService {
     // a specific email provider (Dependency Inversion) and is easier to
     // unit-test with a mock.
     private final PasswordResetEmailService passwordResetEmailService;
+    private final TransactionTemplate transactionTemplate;
 
     @Value("${reset-link.expiry-minutes}")
     private int expiryMinutes;
@@ -37,28 +39,36 @@ public class ForgotPasswordService {
     @Value("${reset-link.base-url}")
     private String resetLinkBaseUrl;
 
-    @Transactional
+    /**
+     * Not @Transactional on purpose:
+     *  - an unregistered email is answered right after ONE lookup (404, no transaction, no token work, no e-mail);
+     *  - the token is saved in its own short transaction and the e-mail (an HTTP call to Resend, up to a few seconds)
+     *    is sent AFTER it is committed, so a database connection is never held while waiting for the mail provider.
+     * The email is only ever passed to Spring Data as a bound parameter, never added to a query string.
+     */
     public void sendResetLink(ForgotPasswordDto.SendResetLinkRequest request) {
-        User user = userRepository.findByEmailIgnoreCase(request.getEmail())
-                .orElseThrow(() -> new ApiException("Email ID is not registered.", HttpStatus.NOT_FOUND));
+        String email = request.getEmail() == null ? "" : request.getEmail().trim();
 
-        // Invalidate any previous reset link for this email before issuing a new one
-        tokenRepository.deleteByEmailIgnoreCase(user.getEmail());
+        User user = userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ApiException("Email ID is not registered.", HttpStatus.NOT_FOUND));
 
         String rawToken = TokenGenerator.generateRawToken();
         String tokenHash = TokenGenerator.hash(rawToken);
+        String userEmail = user.getEmail();
 
-        PasswordResetToken resetToken = PasswordResetToken.builder()
-                .email(user.getEmail())
-                .tokenHash(tokenHash)
-                .expiryTime(LocalDateTime.now().plusMinutes(expiryMinutes))
-                .used(false)
-                .build();
-
-        tokenRepository.save(resetToken);
+        transactionTemplate.executeWithoutResult(status -> {
+            // Invalidate any previous reset link for this email before issuing a new one
+            tokenRepository.deleteByEmailIgnoreCase(userEmail);
+            tokenRepository.save(PasswordResetToken.builder()
+                    .email(userEmail)
+                    .tokenHash(tokenHash)
+                    .expiryTime(LocalDateTime.now().plusMinutes(expiryMinutes))
+                    .used(false)
+                    .build());
+        });
 
         String resetLink = resetLinkBaseUrl + "?token=" + rawToken;
-        passwordResetEmailService.sendResetLinkEmail(user.getEmail(), resetLink, expiryMinutes);
+        passwordResetEmailService.sendResetLinkEmail(userEmail, resetLink, expiryMinutes);
     }
 
     @Transactional

@@ -86,6 +86,8 @@ public class QuizAttemptDto {
         private String lockedMessage;
         /** Seconds since the attempt started (frozen once submitted). The timer counts up from here. */
         private long elapsedSeconds;
+        /** Time allowed for the attempt. The screen shows (timeLimitSeconds - elapsedSeconds) and submits at 0. Null while NOT_STARTED. */
+        private Long timeLimitSeconds;
         /** Only after the attempt is submitted. */
         private Integer score;
         private Integer maxScore;
@@ -133,7 +135,9 @@ public class QuizAttemptDto {
     @AllArgsConstructor
     public static class ReviewResponse {
         private int correctCount;
+        /** Answered but wrong (unanswered questions are NOT counted here, same as the Score page). */
         private int incorrectCount;
+        private int unansweredCount;
         private List<ReviewQuestion> questions;
     }
 

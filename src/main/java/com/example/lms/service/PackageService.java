@@ -14,6 +14,7 @@ import com.example.lms.repository.PackagePurchaseRepository;
 import com.example.lms.repository.PackageRepository;
 import com.example.lms.repository.SystemFeatureRepository;
 import com.example.lms.repository.UserRepository;
+import com.example.lms.util.SearchInput;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -48,6 +49,9 @@ import java.util.stream.Collectors;
 public class PackageService {
 
     private static final Logger log = LoggerFactory.getLogger(PackageService.class);
+
+    /** Fields the package list may be sorted by (anything else in ?sort= is ignored). */
+    private static final Set<String> PACKAGE_SORT_FIELDS = Set.of("id", "name", "price", "createdAt", "updatedAt");
 
     /** Category id (from SystemFeatureSeeder) that controls login access. */
     public static final String AUTHENTICATION_CATEGORY_ID = "AUTHENTICATION";
@@ -362,7 +366,9 @@ public class PackageService {
      */
     @Transactional(readOnly = true)
     public Page<PackageDto.Response> getAllPackages(String search, String status, Pageable pageable, boolean superAdmin) {
-        String normalizedSearch = (search == null || search.isBlank()) ? null : search.trim();
+        // search: wildcards escaped; sort: only whitelisted fields (a client can not sort by anything else)
+        String normalizedSearch = (search == null || search.isBlank()) ? null : SearchInput.escapeLike(search);
+        Pageable safePageable = SearchInput.safePageable(pageable, PACKAGE_SORT_FIELDS, Sort.by("name"));
         String normalizedStatus = (status == null || status.isBlank() || "All".equalsIgnoreCase(status))
                 ? null
                 : status.trim();
@@ -370,7 +376,7 @@ public class PackageService {
             normalizedStatus = "Active";
         }
 
-        return packageRepository.search(normalizedStatus, normalizedSearch, !superAdmin, pageable)
+        return packageRepository.search(normalizedStatus, normalizedSearch, !superAdmin, safePageable)
                 .map(this::mapEntityToResponse);
     }
 

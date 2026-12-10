@@ -55,6 +55,14 @@ public class QuizAttemptService {
     @Value("${quiz.max-attempts:3}")
     private int maxAttempts;
 
+    /** Used only when the instructor did not set a time limit on the Question Bank: limit = this x number of questions. */
+    @Value("${quiz.seconds-per-question:60}")
+    private int secondsPerQuestion;
+
+    /** Network delay allowance: the last autosave / Finish that arrives a few seconds after 00:00:00 is still accepted. */
+    @Value("${quiz.time-grace-seconds:5}")
+    private int timeGraceSeconds;
+
     private final CourseAccessService courseAccess;
     private final ContentProgressService contentProgress;
     private final SectionProgressService sectionProgress;
@@ -229,6 +237,7 @@ public class QuizAttemptService {
         Map<Long, QuizAnswerEntity> answers = answersByQuestion(attempt.getId());
         List<QuizAttemptDto.ReviewQuestion> questions = new ArrayList<>();
         int correctCount = 0;
+        int unansweredCount = 0;
         for (QuestionSectionEntity qs : questionSectionRepository.findByQuestionBankIdOrderBySectionOrderAscIdAsc(bankId)) {
             for (QuestionEntity q : questionRepository.findByQuestionSectionIdOrderByQuestionOrderAscIdAsc(qs.getId())) {
                 if (q.isHidden()) continue;
@@ -236,6 +245,7 @@ public class QuizAttemptService {
                 boolean answered = a != null;
                 boolean correct = answered && isCorrect(q, a);
                 if (correct) correctCount++;
+                if (!answered) unansweredCount++;
                 Set<Long> selected = a == null ? Set.of() : new HashSet<>(parseIds(a.getOptionIds()));
                 List<QuizAttemptDto.ReviewOption> options = q.getQuestionType() == QuestionType.SHORT_TEXT
                         ? List.of()
@@ -261,7 +271,8 @@ public class QuizAttemptService {
         }
         return QuizAttemptDto.ReviewResponse.builder()
                 .correctCount(correctCount)
-                .incorrectCount(questions.size() - correctCount)
+                .incorrectCount(questions.size() - correctCount - unansweredCount)
+                .unansweredCount(unansweredCount)
                 .questions(questions)
                 .build();
     }
@@ -274,13 +285,13 @@ public class QuizAttemptService {
     public void saveAnswer(Long courseId, Long sectionId, Long bankId, Long questionId,
                            QuizAttemptDto.SaveAnswerRequest request) {
         User user = requireLearner(courseId);
-        requireBank(courseId, sectionId, bankId);
+        QuestionBankEntity bank = requireBank(courseId, sectionId, bankId);
         QuizAttemptEntity attempt = requireOpenAttempt(user, bankId);
+        requireTimeLeft(attempt, bank);
 
-        QuestionEntity question = visibleQuestionsOfBank(bankId).get(questionId);
-        if (question == null) {
-            throw new ApiException("Question not found with id: " + questionId, HttpStatus.NOT_FOUND);
-        }
+        // one query for this question only (it used to load every question of the bank on each autosave)
+        QuestionEntity question = questionRepository.findVisibleInBank(questionId, bankId)
+                .orElseThrow(() -> new ApiException("Question not found with id: " + questionId, HttpStatus.NOT_FOUND));
         if (submittedSectionIds(attempt).contains(question.getQuestionSection().getId())) {
             throw new ApiException("This section is already submitted. Answers can't be changed.", HttpStatus.CONFLICT);
         }
@@ -342,6 +353,7 @@ public class QuizAttemptService {
         User user = requireLearner(courseId);
         QuestionBankEntity bank = requireBank(courseId, sectionId, bankId);
         QuizAttemptEntity attempt = requireOpenAttempt(user, bankId);
+        requireTimeLeft(attempt, bank);
 
         questionSectionRepository.findByIdAndQuestionBankId(questionSectionId, bankId)
                 .orElseThrow(() -> new ApiException("Section not found with id: " + questionSectionId, HttpStatus.NOT_FOUND));
@@ -354,12 +366,17 @@ public class QuizAttemptService {
         return toResponse(attempt, bank);
     }
 
-    /** "Finish": locks everything, calculates the score and returns the result. */
+    /**
+     * "Finish": locks everything, calculates the score and returns the result.
+     * Always allowed, also after the time is up: this is how the time-up auto-submit reaches the server.
+     * Only the answers saved before the time ran out count (saveAnswer rejects later ones).
+     */
     @Transactional
     public QuizAttemptDto.AttemptResponse finish(Long courseId, Long sectionId, Long bankId) {
         User user = requireLearner(courseId);
         QuestionBankEntity bank = requireBank(courseId, sectionId, bankId);
-        QuizAttemptEntity attempt = attemptRepository.findByUserIdAndBankId(user.getId(), bankId)
+        // row lock: a double click / second tab waits here and then gets "already finished" (no double scoring or progress record)
+        QuizAttemptEntity attempt = attemptRepository.findForUpdate(user.getId(), bankId)
                 .orElseThrow(() -> new ApiException("Quiz not started.", HttpStatus.NOT_FOUND));
         if (QuizAttemptEntity.SUBMITTED.equals(attempt.getStatus())) {
             return toResponse(attempt, bank); // already finished: same result again
@@ -412,6 +429,21 @@ public class QuizAttemptService {
             throw new ApiException("This quiz is already submitted.", HttpStatus.CONFLICT);
         }
         return attempt;
+    }
+
+    /** Seconds allowed for one attempt: the instructor's limit, or secondsPerQuestion x visible questions. */
+    private long timeLimitSeconds(QuestionBankEntity bank) {
+        Integer configured = bank.getTimeLimitSeconds();
+        if (configured != null && configured > 0) return configured;
+        return Math.max(1L, questionRepository.countVisibleInBank(bank.getId())) * secondsPerQuestion;
+    }
+
+    /** Rejects a save / section submit that arrives after the time is up (409). The screen then calls Finish. */
+    private void requireTimeLeft(QuizAttemptEntity attempt, QuestionBankEntity bank) {
+        long elapsed = Duration.between(attempt.getStartedAt(), LocalDateTime.now()).getSeconds();
+        if (elapsed > timeLimitSeconds(bank) + timeGraceSeconds) {
+            throw new ApiException("Time is up. Please submit your quiz.", HttpStatus.CONFLICT);
+        }
     }
 
     private Set<Long> submittedSectionIds(QuizAttemptEntity attempt) {
@@ -533,6 +565,7 @@ public class QuizAttemptService {
                 .nextSectionId(nextSectionId(attempt.getCourseId(), attempt.getSectionId()))
                 .submittedAt(finished ? attempt.getSubmittedAt() : null)
                 .elapsedSeconds(Math.max(0, Duration.between(attempt.getStartedAt(), end).getSeconds()))
+                .timeLimitSeconds(timeLimitSeconds(bank))
                 .score(finished ? attempt.getScore() : null)
                 .maxScore(finished ? attempt.getMaxScore() : null)
                 .sections(sections)

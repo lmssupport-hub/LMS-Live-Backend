@@ -18,7 +18,8 @@ public class ForgotPasswordDto {
     public static class SendResetLinkRequest {
         @NotBlank(message = "Registered Email ID is required.")
         @Email(message = "Enter a valid Email ID.")
-        @Size(max = 254, message = "Enter a valid Email ID.")
+        // 100 = length of users.email, so an oversized value is rejected before it reaches the database
+        @Size(max = 100, message = "Enter a valid Email ID.")
         private String email;
     }
 

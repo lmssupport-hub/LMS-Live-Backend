@@ -35,7 +35,7 @@ public interface PackageRepository extends JpaRepository<PackageEntity, Long> {
     @Query("""
             SELECT p FROM PackageEntity p
             WHERE (:status IS NULL OR p.status = CAST(:status AS string))
-              AND (:search IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%')))
+              AND (:search IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%')) ESCAPE '!')
               AND (:websiteOnly = false
                    OR (p.showOnWebsite = true AND p.availablePackage = 'Price'))
             """)

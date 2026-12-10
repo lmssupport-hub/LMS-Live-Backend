@@ -49,6 +49,13 @@ public class QuestionBankEntities {
         @Column(name = "bank_order", nullable = false)
         private int bankOrder;
 
+        /**
+         * Time allowed for one attempt, in seconds. Null = not set by the instructor: the learner quiz then uses
+         * quiz.seconds-per-question x the number of visible questions. Checked on the server, not only on screen.
+         */
+        @Column(name = "time_limit_seconds")
+        private Integer timeLimitSeconds;
+
         @Column(name = "created_at", updatable = false)
         private LocalDateTime createdAt;
 
