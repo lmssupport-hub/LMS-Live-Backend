@@ -315,7 +315,7 @@ public class TwoFactorService {
         String otp = TokenGenerator.generateOtp();
         String otpHash = passwordEncoder.encode(otp);
 
-        emailService.sendOtpEmail(user.getEmail(), otp, actionLabel, otpExpiryMinutes);
+        emailService.sendOtpEmail(user.getEmail(), displayName(user), otp, actionLabel, otpExpiryMinutes);
 
         challenge.setMethod(METHOD_EMAIL);
         challenge.setPendingSecret(null);
@@ -371,6 +371,11 @@ public class TwoFactorService {
             throw new ApiException("Invalid verification code.", HttpStatus.BAD_REQUEST);
         }
         return step;
+    }
+
+    private static String displayName(User user) {
+        String name = user.getFirstName();
+        return name == null || name.isBlank() ? "there" : name.trim();
     }
 
     /** john.doe@gmail.com -> j***@gmail.com */

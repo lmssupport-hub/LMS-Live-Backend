@@ -2,6 +2,8 @@ package com.example.lms.service;
 
 import com.example.lms.dto.ContactDto;
 import com.example.lms.exception.ApiException;
+import com.example.lms.mail.InviteEmailTemplate;
+import com.example.lms.mail.OtpEmailTemplate;
 import io.netty.channel.ChannelOption;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -45,6 +47,7 @@ public class ResendEmailService implements PasswordResetEmailService {
     private int maxRetries;
 
     private final InviteEmailTemplate inviteEmailTemplate;
+    private final OtpEmailTemplate otpEmailTemplate;
 
     private WebClient webClient;
 
@@ -164,12 +167,13 @@ public class ResendEmailService implements PasswordResetEmailService {
     // NEW - 2FA one-time code (login / enable / disable). Same webClient/retry/timeout plumbing as above.
     // The OTP is never logged - only the masked recipient.
     @Override
-    public void sendOtpEmail(String toEmail, String otp, String actionLabel, int expiryMinutes) {
+    public void sendOtpEmail(String toEmail, String userName, String otp, String actionLabel, int expiryMinutes) {
         Map<String, Object> payload = Map.of(
                 "from", fromName + " <" + fromEmail + ">",
                 "to", new String[]{toEmail},
                 "subject", "Your LMS verification code",
-                "html", buildOtpHtml(otp, actionLabel, expiryMinutes)
+                "html", otpEmailTemplate.html(userName, otp, actionLabel, expiryMinutes),
+                "text", otpEmailTemplate.text(userName, otp, expiryMinutes)
         );
 
         try {
@@ -280,13 +284,4 @@ public class ResendEmailService implements PasswordResetEmailService {
                 + "</div>";
     }
 
-    private String buildOtpHtml(String otp, String actionLabel, int expiryMinutes) {
-        return "<div style=\"font-family:sans-serif\">"
-                + "<h2>Your verification code</h2>"
-                + "<p>Use this code to " + actionLabel + ":</p>"
-                + "<p style=\"font-size:28px;font-weight:700;letter-spacing:8px;margin:16px 0\">" + otp + "</p>"
-                + "<p>This code expires in " + expiryMinutes + " minutes. "
-                + "If you did not request it, someone may know your password - please change it.</p>"
-                + "</div>";
-    }
 }

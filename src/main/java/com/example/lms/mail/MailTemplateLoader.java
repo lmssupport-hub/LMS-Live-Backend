@@ -1,4 +1,4 @@
-package com.example.lms.service;
+package com.example.lms.mail;
 
 import com.example.lms.exception.ApiException;
 import lombok.extern.slf4j.Slf4j;

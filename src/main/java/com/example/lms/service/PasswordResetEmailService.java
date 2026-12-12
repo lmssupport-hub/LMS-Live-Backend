@@ -12,7 +12,7 @@ public interface PasswordResetEmailService {
     void sendWelcomeSetPasswordEmail(String toEmail, String setPasswordLink, String roleName, int expiryMinutes);
 
     /** 2FA one-time code. {@code actionLabel} is shown in the mail, e.g. "log in to your account". */
-    void sendOtpEmail(String toEmail, String otp, String actionLabel, int expiryMinutes);
+    void sendOtpEmail(String toEmail, String userName, String otp, String actionLabel, int expiryMinutes);
 
     /** "Contact Us" notification. Reply-To is the visitor, so "Reply" in the mail client answers them. */
     void sendContactNotificationEmail(String toEmail, ContactDto.Request enquiry);

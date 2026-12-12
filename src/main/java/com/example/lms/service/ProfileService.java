@@ -9,6 +9,7 @@ import com.example.lms.repository.OrganizationDetailsRepository;
 import com.example.lms.repository.PersonalDetailsRepository;
 import com.example.lms.repository.UserRepository;
 import com.example.lms.util.PhoneValidationUtil;
+import com.example.lms.util.PostalCodeValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -18,6 +19,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.ZoneId;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Where each piece of data lives:
@@ -52,7 +54,7 @@ public class ProfileService {
     /*  Update                                                            */
     /* ------------------------------------------------------------------ */
 
-    /** Own profile: the department is read-only here (only an admin sets it). */
+    /** Own profile: the department can be changed only by an ADMIN / SUPER_ADMIN (read-only for everyone else). */
     @Transactional
     public ProfileDto.Response updateMyProfile(Long userId, ProfileDto.UpdateRequest req) {
         return updateProfile(userId, req, false);
@@ -68,9 +70,14 @@ public class ProfileService {
         boolean organizationOwner = byAdmin || canEditOrganization(user);
 
         // ---- Validate everything first ----
-        String timeZone = cleanLine(req.getTimeZone());
+        String timeZone = normalizeTimeZone(cleanLine(req.getTimeZone()));
         if (timeZone != null && !ZoneId.getAvailableZoneIds().contains(timeZone)) {
             throw new ApiException("Select a valid time zone.", HttpStatus.BAD_REQUEST);
+        }
+
+        String postalMessage = PostalCodeValidator.check(cleanLine(req.getCountry()), cleanLine(req.getPostalCode()));
+        if (postalMessage != null) {
+            throw new ApiException(postalMessage, HttpStatus.BAD_REQUEST);
         }
 
         // Same rules as signup, for every role: the country code is the user's own choice.
@@ -101,7 +108,8 @@ public class ProfileService {
         user.setLastName(req.getLastName().trim());
         user.setCountryCode(countryCode);
         user.setPhoneNumber(phone);
-        if (byAdmin) {
+        // Department: an admin editing another user, or an ADMIN / SUPER_ADMIN editing their own profile.
+        if (byAdmin || canEditDepartment(user)) {
             user.setDepartment(cleanLine(req.getDepartment()));
         }
         try {
@@ -209,6 +217,24 @@ public class ProfileService {
         return "ADMIN".equalsIgnoreCase(role)
                 || "SUPER_ADMIN".equalsIgnoreCase(role)
                 || "INSTRUCTOR".equalsIgnoreCase(role);
+    }
+
+    /** Admin and super admin may set their own department; everyone else sees it read-only. */
+    private static boolean canEditDepartment(User user) {
+        String role = user.getRole();
+        return "ADMIN".equalsIgnoreCase(role) || "SUPER_ADMIN".equalsIgnoreCase(role);
+    }
+
+    /** Old IANA names some browsers still send -> the current name we store (same list as the Angular screen). */
+    private static final Map<String, String> TIME_ZONE_ALIASES = Map.of(
+            "Asia/Calcutta", "Asia/Kolkata",
+            "Asia/Saigon", "Asia/Ho_Chi_Minh",
+            "Asia/Katmandu", "Asia/Kathmandu",
+            "Asia/Rangoon", "Asia/Yangon",
+            "Europe/Kiev", "Europe/Kyiv");
+
+    private static String normalizeTimeZone(String zone) {
+        return zone == null ? null : TIME_ZONE_ALIASES.getOrDefault(zone, zone);
     }
 
     private static boolean notBlank(String s) {

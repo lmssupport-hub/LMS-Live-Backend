@@ -1,4 +1,4 @@
-package com.example.lms.service;
+package com.example.lms.mail;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
