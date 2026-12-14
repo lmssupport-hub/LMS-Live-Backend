@@ -6,14 +6,12 @@ import com.example.lms.entity.QuestionBankEntities.QuestionBankEntity;
 import com.example.lms.entity.QuestionBankEntities.QuestionEntity;
 import com.example.lms.entity.QuestionBankEntities.QuestionOptionEntity;
 import com.example.lms.entity.QuestionBankEntities.QuestionSectionEntity;
-import com.example.lms.entity.QuestionType;
 import com.example.lms.entity.SectionEntity;
 import com.example.lms.exception.ApiException;
 import com.example.lms.repository.QuestionBankRepository;
 import com.example.lms.repository.QuestionRepository;
 import com.example.lms.repository.QuestionSectionRepository;
 import com.example.lms.repository.SectionRepository;
-import com.example.lms.util.CsvUtil;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
@@ -197,7 +195,7 @@ public class QuestionBankServices {
 
             if (questionSectionRepository.countByQuestionBankId(bankId) >= MAX_SECTIONS_PER_BANK) {
                 throw new ApiException("A question bank can contain at most " + MAX_SECTIONS_PER_BANK + " sections.",
-                        HttpStatus.UNPROCESSABLE_ENTITY);
+                        HttpStatus.UNPROCESSABLE_CONTENT);
             }
             if (questionSectionRepository.existsByQuestionBankIdAndNameIgnoreCase(bankId, name)) {
                 throw new ApiException("A section with the same name already exists in this question bank.", HttpStatus.CONFLICT);
@@ -268,7 +266,7 @@ public class QuestionBankServices {
                     questionSectionRepository.findByQuestionBankIdOrderBySectionOrderAscIdAsc(bankId));
             if (all.size() < 2) {
                 throw new ApiException("Reordering requires at least two sections in the question bank.",
-                        HttpStatus.UNPROCESSABLE_ENTITY);
+                        HttpStatus.UNPROCESSABLE_CONTENT);
             }
 
             List<QuestionDto.SectionReorderItem> items = request.getItems();
@@ -562,7 +560,7 @@ public class QuestionBankServices {
                     questionRepository.findByQuestionSectionIdOrderByQuestionOrderAscIdAsc(qsId));
             if (all.size() < 2) {
                 throw new ApiException("Reordering requires at least two questions in the section.",
-                        HttpStatus.UNPROCESSABLE_ENTITY);
+                        HttpStatus.UNPROCESSABLE_CONTENT);
             }
 
             List<QuestionDto.ReorderItem> items = request.getItems();
@@ -656,7 +654,7 @@ public class QuestionBankServices {
         private void ensureCapacity(Long qsId, int toAdd) {
             if (questionRepository.countByQuestionSectionId(qsId) + toAdd > MAX_QUESTIONS_PER_SECTION) {
                 throw new ApiException("A section can contain at most " + MAX_QUESTIONS_PER_SECTION + " questions.",
-                        HttpStatus.UNPROCESSABLE_ENTITY);
+                        HttpStatus.UNPROCESSABLE_CONTENT);
             }
         }
 

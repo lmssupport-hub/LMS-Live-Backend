@@ -147,7 +147,7 @@ public class EbookService {
         long bytes = rawContent.getBytes(StandardCharsets.UTF_8).length;
         if (bytes > maxContentMb * 1024 * 1024) {
             throw new ApiException("The ebook is too large (maximum " + maxContentMb + " MB). Use smaller images.",
-                    HttpStatus.PAYLOAD_TOO_LARGE);
+                    HttpStatus.CONTENT_TOO_LARGE);
         }
         JsonNode root;
         try {

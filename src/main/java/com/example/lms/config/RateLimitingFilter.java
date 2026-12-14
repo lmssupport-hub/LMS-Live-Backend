@@ -31,8 +31,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
 
     @Override
-    protected boolean shouldNotFilter(@org.springframework.lang.NonNull HttpServletRequest request) {
-        String path = request.getRequestURI();
+    protected boolean shouldNotFilter(@org.jspecify.annotations.NonNull HttpServletRequest request) {
+        String path = decodedPath(request);
         // Only throttle the unauthenticated auth endpoints where abuse is possible.
         return !(path.startsWith("/api/auth/login")
                 || path.startsWith("/api/auth/signup")
@@ -42,12 +42,12 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     }
 
     @Override
-    protected void doFilterInternal(@org.springframework.lang.NonNull HttpServletRequest request,
-                                     @org.springframework.lang.NonNull HttpServletResponse response,
-                                     @org.springframework.lang.NonNull FilterChain filterChain)
+    protected void doFilterInternal(@org.jspecify.annotations.NonNull HttpServletRequest request,
+                                     @org.jspecify.annotations.NonNull HttpServletResponse response,
+                                     @org.jspecify.annotations.NonNull FilterChain filterChain)
             throws ServletException, IOException {
 
-        String key = clientIp(request) + ":" + request.getRequestURI();
+        String key = clientIp(request) + ":" + decodedPath(request);
         long nowEpochSec = Instant.now().getEpochSecond();
 
         Window window = windows.compute(key, (k, existing) -> {
@@ -64,6 +64,15 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * The path Spring MVC routes on (percent-decoded, without the context path). getRequestURI() is the raw
+     * text, so "/api/auth/%6Cogin" would reach the login endpoint without matching the checks above.
+     */
+    private String decodedPath(HttpServletRequest request) {
+        String pathInfo = request.getPathInfo();
+        return pathInfo == null ? request.getServletPath() : request.getServletPath() + pathInfo;
     }
 
     private String clientIp(HttpServletRequest request) {

@@ -12,6 +12,8 @@ import java.io.IOException;
  */
 public class TrimmedStringDeserializer extends StdDeserializer<String> {
 
+    private static final long serialVersionUID = 1L;
+
     public TrimmedStringDeserializer() {
         super(String.class);
     }
@@ -21,4 +23,4 @@ public class TrimmedStringDeserializer extends StdDeserializer<String> {
         String value = parser.getValueAsString();
         return value == null ? null : value.trim();
     }
-} 
+}

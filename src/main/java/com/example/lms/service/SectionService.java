@@ -102,7 +102,7 @@ public class SectionService {
         getCourseOrThrow(courseId);
         long total = sectionRepository.countByCourseId(courseId);
         if (total < 2) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT,
                     "Reordering requires at least two sections in the course.");
         }
 

@@ -1,7 +1,6 @@
 package com.example.lms.config;
 
 import com.cloudinary.Cloudinary;
-import com.cloudinary.utils.ObjectUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -16,7 +15,7 @@ public class CloudinaryConfig {
     private String cloudinaryUrl;
 
     @Bean
-    public Cloudinary cloudinary() {
+    Cloudinary cloudinary() {
         return new Cloudinary(cloudinaryUrl);
     }
 }
