@@ -8,6 +8,7 @@ import com.example.lms.util.CommonPasswordChecker;
 import com.example.lms.util.PhoneValidationUtil;
 import com.example.lms.util.SearchInput;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,9 +17,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SignUpService {
@@ -28,6 +33,7 @@ public class SignUpService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final PackageService packageService;
+    private final PasswordResetEmailService emailService;
 
     @Transactional
     public SignUpDto.SignUpResponse signUp(SignUpDto.SignUpRequest request) {
@@ -38,6 +44,7 @@ public class SignUpService {
             // Free + "Auto-assign on signup" + Active package irundha, new admin-ku assign pannum.
             packageService.assignAutoPackageOnSignup(saved);
 
+            sendWelcomeMailAfterCommit(saved);
             return toResponse(saved);
         } catch (ApiException e) {
             throw e;
@@ -56,7 +63,35 @@ public class SignUpService {
         validate(request.getSignup());
         User saved = createAdmin(request.getSignup());
         packageService.purchaseForNewAdmin(saved, request.getPayment());
+        sendWelcomeMailAfterCommit(saved);
         return toResponse(saved);
+    }
+
+    /**
+     * "Sign-up completed" mail. Sent only after the transaction commits (a failed payment rolls the user back,
+     * and then nobody should be welcomed), on its own thread so a slow mail server never delays the response,
+     * and a failure is only logged - the account already exists.
+     */
+    private void sendWelcomeMailAfterCommit(User user) {
+        String email = user.getEmail();
+        String name = user.getFirstName();
+        Runnable send = () -> CompletableFuture.runAsync(() -> {
+            try {
+                emailService.sendSignupWelcomeEmail(email, name);
+            } catch (RuntimeException e) {
+                log.warn("Welcome mail was not sent for user {}: {}", user.getId(), e.getMessage());
+            }
+        });
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    send.run();
+                }
+            });
+        } else {
+            send.run();
+        }
     }
 
     /** Every signup rule, without creating anything. */

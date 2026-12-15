@@ -14,6 +14,9 @@ public interface PasswordResetEmailService {
     /** 2FA one-time code. {@code actionLabel} is shown in the mail, e.g. "log in to your account". */
     void sendOtpEmail(String toEmail, String userName, String otp, String actionLabel, int expiryMinutes);
 
+    /** Sent right after a successful sign-up. */
+    void sendSignupWelcomeEmail(String toEmail, String userName);
+
     /** "Contact Us" notification. Reply-To is the visitor, so "Reply" in the mail client answers them. */
     void sendContactNotificationEmail(String toEmail, ContactDto.Request enquiry);
 }

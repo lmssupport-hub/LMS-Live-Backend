@@ -4,6 +4,7 @@ import com.example.lms.dto.ContactDto;
 import com.example.lms.exception.ApiException;
 import com.example.lms.mail.InviteEmailTemplate;
 import com.example.lms.mail.OtpEmailTemplate;
+import com.example.lms.mail.WelcomeEmailTemplate;
 import io.netty.channel.ChannelOption;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +49,7 @@ public class ResendEmailService implements PasswordResetEmailService {
 
     private final InviteEmailTemplate inviteEmailTemplate;
     private final OtpEmailTemplate otpEmailTemplate;
+    private final WelcomeEmailTemplate welcomeEmailTemplate;
 
     private WebClient webClient;
 
@@ -191,6 +193,34 @@ public class ResendEmailService implements PasswordResetEmailService {
             log.error("Resend OTP email dispatch failed for {}: {}", maskEmail(toEmail), e.getMessage());
             throw new ApiException("Unable to send the verification code. Please try again later.",
                     HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // Sign-up completed. Same webClient/retry/timeout plumbing as above.
+    @Override
+    public void sendSignupWelcomeEmail(String toEmail, String userName) {
+        Map<String, Object> payload = Map.of(
+                "from", fromName + " <" + fromEmail + ">",
+                "to", new String[]{toEmail},
+                "subject", "Welcome to Vativa Hub",
+                "html", welcomeEmailTemplate.html(userName),
+                "text", welcomeEmailTemplate.text(userName)
+        );
+
+        try {
+            webClient.post()
+                    .uri("")
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .bodyValue(payload)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .retryWhen(Retry.backoff(maxRetries, Duration.ofMillis(300))
+                            .filter(this::isRetryable))
+                    .block(Duration.ofMillis(timeoutMs * (maxRetries + 1)));
+        } catch (Exception e) {
+            log.error("Resend welcome email dispatch failed for {}: {}", maskEmail(toEmail), e.getMessage());
+            throw new ApiException("Unable to send the welcome email.", HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 
