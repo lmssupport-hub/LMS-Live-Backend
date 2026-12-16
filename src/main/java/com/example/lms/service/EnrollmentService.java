@@ -1,23 +1,31 @@
 package com.example.lms.service;
 
 import com.example.lms.dto.EnrollmentDto;
-import com.example.lms.entity.EnrollmentEntity;
+import com.example.lms.entity.CourseEntity;
+import com.example.lms.entity.CourseInvitationEntity;
 import com.example.lms.entity.EnrollmentStatus;
 import com.example.lms.exception.ApiException;
+import com.example.lms.repository.CourseInvitationRepository;
 import com.example.lms.repository.EnrollmentRepository;
+import com.example.lms.repository.UserRepository;
+import com.example.lms.util.AfterCommit;
+import com.example.lms.util.OffsetPageable;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,23 +39,48 @@ public class EnrollmentService {
     /** Upper bound per request: keeps the IN (...) lists and the transaction small. */
     static final int MAX_USERS_PER_REQUEST = 200;
     static final int MAX_ELIGIBLE_RESULTS = 100;
+    static final String NOT_ENROLLED = "Not Enrolled";
 
     private final EnrollmentRepository enrollmentRepository;
+    private final CourseInvitationRepository invitationRepository;
     private final CourseAccessService courseAccess;
+    private final UserRepository userRepository;
+    private final PasswordResetEmailService emailService;
 
     // ------------------------------------------------------------------
     // Enrolled Course List (M4F2)
     // ------------------------------------------------------------------
 
+    /**
+     * Enrolled learners first (A-Z), then invited learners who have not enrolled yet ("Not Enrolled", A-Z).
+     * The two sources are paged as one list by row offset, so no page is ever short in the middle.
+     */
     @Transactional(readOnly = true)
     public Page<EnrollmentDto.EnrolledLearnerResponse> getEnrolledLearners(Long courseId, Pageable pageable) {
         requireCourse(courseId);
-        // Sorting is fixed inside the query; drop any client-supplied sort so it cannot break the join.
-        Pageable unsorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
-        return enrollmentRepository.findEnrolledLearners(courseId, unsorted).map(this::toResponse);
+        int page = pageable.getPageNumber();
+        int size = pageable.getPageSize();
+        long offset = (long) page * size;
+
+        long enrolledCount = enrollmentRepository.countByCourseId(courseId);
+        long invitedCount = invitationRepository.countNotEnrolled(courseId);
+
+        List<EnrollmentDto.EnrolledLearnerResponse> rows = new ArrayList<>(size);
+        if (offset < enrolledCount) {
+            // Sorting is fixed inside the query; drop any client-supplied sort so it cannot break the join.
+            enrollmentRepository.findEnrolledLearners(courseId, PageRequest.of(page, size))
+                    .forEach(r -> rows.add(toResponse(r)));
+        }
+        int remaining = size - rows.size();
+        if (remaining > 0 && invitedCount > 0) {
+            long invitedOffset = Math.max(offset - enrolledCount, 0);
+            invitationRepository.findNotEnrolled(courseId, new OffsetPageable(invitedOffset, remaining))
+                    .forEach(r -> rows.add(toResponse(r)));
+        }
+        return new PageImpl<>(rows, PageRequest.of(page, size), enrolledCount + invitedCount);
     }
 
-    /** Options for the Enroll User Form's User multi-select: active learners not yet enrolled. */
+    /** Options for the Enroll User Form's User multi-select: active learners not yet enrolled or invited. */
     @Transactional(readOnly = true)
     public List<EnrollmentDto.EligibleUserResponse> getEligibleUsers(Long courseId, String search, int limit) {
         requireCourse(courseId);
@@ -68,12 +101,14 @@ public class EnrollmentService {
     // ------------------------------------------------------------------
 
     /**
-     * All-or-nothing: either every selected user is enrolled or none is
-     * (SRS Edge Cases #4 / #9 - no partial enrollment, data stays consistent).
+     * Admin picks learners in the Enroll User form. This does NOT enrol anybody: it records an invitation
+     * (shown as "Not Enrolled" in the list) and sends each selected learner a notification mail about the
+     * course. The learner then enrols (and pays, for a paid course) from his own course list - see
+     * CoursePaymentService.purchase.
      */
     @Transactional
     public EnrollmentDto.EnrollmentActionResponse enrollUsers(Long courseId, List<Long> rawUserIds) {
-        requireCourse(courseId);
+        CourseEntity course = requireCourse(courseId);
         Set<Long> userIds = normalize(rawUserIds);
 
         // Server-side eligibility: ids must be real, active learners (never trust the client's list).
@@ -81,37 +116,55 @@ public class EnrollmentService {
             throw new ApiException("One or more selected users are not eligible for enrollment.", HttpStatus.BAD_REQUEST);
         }
 
-        // Already enrolled => the form was stale (another admin enrolled them first).
+        // Already enrolled => the form was stale (the learner enrolled in the meantime): nothing to notify about.
         if (!enrollmentRepository.findEnrolledUserIds(courseId, userIds).isEmpty()) {
             throw new ApiException(
                     "One or more selected users are already enrolled in this course. Please refresh and try again.",
                     HttpStatus.CONFLICT);
         }
 
-        LocalDateTime now = LocalDateTime.now();
-        List<EnrollmentEntity> enrollments = userIds.stream()
-                .map(userId -> EnrollmentEntity.builder()
-                        .courseId(courseId)
-                        .userId(userId)
-                        .enrolledAt(now)
-                        .progressPercent(0)
-                        .status(EnrollmentStatus.NOT_STARTED)
-                        .build())
-                .toList();
-
-        try {
-            // Flush inside the try so a unique-constraint race surfaces HERE, not at commit time.
-            enrollmentRepository.saveAllAndFlush(enrollments);
-        } catch (DataIntegrityViolationException e) {
-            log.warn("Enrollment race detected. courseId={}, userCount={}", courseId, userIds.size());
+        // Invited already => the form was stale (or the request was repeated): do not mail the learner twice.
+        if (!invitationRepository.findInvitedUserIds(courseId, userIds).isEmpty()) {
             throw new ApiException(
-                    "One or more selected users were enrolled by another user. Please refresh and try again.",
+                    "One or more selected users have already been notified. Please refresh and try again.",
                     HttpStatus.CONFLICT);
         }
 
+        invitationRepository.saveAll(userIds.stream()
+                .map(id -> CourseInvitationEntity.builder().courseId(courseId).userId(id).build())
+                .toList());
+
+        notifyLearners(course, userIds);
+
         return EnrollmentDto.EnrollmentActionResponse.builder()
                 .courseId(courseId)
-                .affectedCount(enrollments.size())
+                .affectedCount(userIds.size())
+                .build();
+    }
+
+    // ------------------------------------------------------------------
+    // Resend the notification mail (More Actions -> Resend)
+    // ------------------------------------------------------------------
+
+    /** Sends the course mail again to learners who were invited but have not enrolled yet. */
+    @Transactional(readOnly = true)
+    public EnrollmentDto.EnrollmentActionResponse resendNotifications(Long courseId, List<Long> rawUserIds) {
+        CourseEntity course = requireCourse(courseId);
+        Set<Long> userIds = normalize(rawUserIds);
+
+        Set<Long> pending = new java.util.HashSet<>(invitationRepository.findInvitedUserIds(courseId, userIds));
+        pending.removeAll(enrollmentRepository.findEnrolledUserIds(courseId, userIds));
+        if (pending.size() != userIds.size()) {
+            throw new ApiException(
+                    "The mail can only be resent to learners who are Not Enrolled. Please refresh and try again.",
+                    HttpStatus.CONFLICT);
+        }
+
+        notifyLearners(course, userIds);
+
+        return EnrollmentDto.EnrollmentActionResponse.builder()
+                .courseId(courseId)
+                .affectedCount(userIds.size())
                 .build();
     }
 
@@ -124,14 +177,19 @@ public class EnrollmentService {
         requireCourse(courseId);
         Set<Long> userIds = normalize(rawUserIds);
 
-        int deleted = enrollmentRepository.deleteByCourseIdAndUserIdIn(courseId, userIds);
-        if (deleted != userIds.size()) {
-            // Someone else already unenrolled one of them. Throwing rolls the whole delete back,
+        // A row is either an enrollment or an invitation that was never accepted ("Not Enrolled").
+        Set<Long> known = new java.util.HashSet<>(enrollmentRepository.findEnrolledUserIds(courseId, userIds));
+        known.addAll(invitationRepository.findInvitedUserIds(courseId, userIds));
+        if (known.size() != userIds.size()) {
+            // Someone else already removed one of them. Throwing rolls the whole delete back,
             // so the existing enrollment state is retained (SRS Edge Cases #5 / #7 / #10).
             throw new ApiException(
                     "One or more selected users are no longer enrolled in this course. Please refresh and try again.",
                     HttpStatus.CONFLICT);
         }
+        enrollmentRepository.deleteByCourseIdAndUserIdIn(courseId, userIds);
+        invitationRepository.deleteByCourseIdAndUserIdIn(courseId, userIds);
+        int deleted = userIds.size();
 
         return EnrollmentDto.EnrollmentActionResponse.builder()
                 .courseId(courseId)
@@ -144,8 +202,46 @@ public class EnrollmentService {
     // ------------------------------------------------------------------
 
     /** CHANGED: the course must belong to the caller's organization (404 otherwise). */
-    private void requireCourse(Long courseId) {
-        courseAccess.requireCourseInOrganization(courseId);
+    private CourseEntity requireCourse(Long courseId) {
+        return courseAccess.requireCourseInOrganization(courseId);
+    }
+
+    private record Recipient(String email, String name) {}
+
+    /**
+     * Tells each learner about the course by mail. Only a notification: nothing is enrolled, the mail goes out
+     * on its own thread after the transaction commits, and a failed mail is only logged.
+     */
+    private void notifyLearners(CourseEntity course, Collection<Long> userIds) {
+        List<Recipient> recipients = userRepository.findAllById(userIds).stream()
+                .filter(u -> u.getEmail() != null && !u.getEmail().isBlank())
+                .map(u -> new Recipient(u.getEmail(), u.getFirstName() == null || u.getFirstName().isBlank()
+                        ? "there" : u.getFirstName().trim()))
+                .toList();
+        Long courseId = course.getId();
+        String courseName = course.getName();
+        String thumbnailUrl = course.getThumbnailUrl();
+        String priceText = priceText(course);
+
+        AfterCommit.runAsync(() -> {
+            for (Recipient r : recipients) {
+                try {
+                    emailService.sendCourseEnrollmentEmail(r.email(), r.name(), courseName, thumbnailUrl, priceText);
+                } catch (RuntimeException e) {
+                    log.warn("Course notification mail was not sent. courseId={}: {}", courseId, e.getMessage());
+                }
+            }
+        });
+    }
+
+    /** Course fee as in the course list ("$14", "$14.50"); null for a free course. */
+    private static String priceText(CourseEntity course) {
+        BigDecimal price = course.getPrice();
+        if (!course.isPaid() || price == null || price.signum() <= 0) {
+            return null;
+        }
+        BigDecimal trimmed = price.stripTrailingZeros();
+        return "$" + (trimmed.scale() <= 0 ? trimmed.toPlainString() : price.setScale(2, RoundingMode.HALF_UP).toPlainString());
     }
 
     /** De-duplicates, rejects empty / null / oversized selections. Order is preserved. */
@@ -191,7 +287,16 @@ public class EnrollmentService {
                 .progressPercent(r.getProgressPercent())
                 .status(r.getStatus() == null ? EnrollmentStatus.NOT_STARTED.getLabel() : r.getStatus().getLabel())
                 .scorePercent(r.getScorePercent())
-                .completion(completionDate == null ? "Not completed" : "Completed on " + completionDate)
+                .build();
+    }
+
+    /** Invited but not enrolled yet: no enrollment id, date or score; status "Not Enrolled". */
+    private EnrollmentDto.EnrolledLearnerResponse toResponse(CourseInvitationRepository.InvitedLearnerRow r) {
+        return EnrollmentDto.EnrolledLearnerResponse.builder()
+                .userId(r.getUserId())
+                .userName(fullName(r.getFirstName(), r.getLastName()))
+                .progressPercent(0)
+                .status(NOT_ENROLLED)
                 .build();
     }
 }

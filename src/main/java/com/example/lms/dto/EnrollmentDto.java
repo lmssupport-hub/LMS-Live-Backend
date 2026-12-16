@@ -34,16 +34,15 @@ public class EnrollmentDto {
     /** One row of the Enrolled Course List (SRS Field List, Enrolled Course List #1-#8). */
     @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
     public static class EnrolledLearnerResponse {
-        private Long enrollmentId;
+        private Long enrollmentId;          // null while the learner is only invited (Not Enrolled)
         private Long userId;
         private String userName;            // #1 User
-        private LocalDate enrollmentDate;   // #2
+        private LocalDate enrollmentDate;   // #2 (null while Not Enrolled)
         private LocalDate completionDate;   // #3 (null until completed)
         private LocalDate expirationDate;   // #4 (null when not applicable)
         private Integer progressPercent;    // #5 0-100
-        private String status;              // #6 Not Started | In Progress | Completed
+        private String status;              // #6 Not Enrolled | Not Started | In Progress | Completed
         private BigDecimal scorePercent;    // #7 0-100 (null when no score)
-        private String completion;          // #8
     }
 
     /** One option of the Enroll User Form's multi-select "User" dropdown. */

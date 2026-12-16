@@ -17,6 +17,13 @@ public interface PasswordResetEmailService {
     /** Sent right after a successful sign-up. */
     void sendSignupWelcomeEmail(String toEmail, String userName);
 
+    /**
+     * An admin picked the learner for a course; the learner enrols from the course list. {@code priceText} is the course fee as shown in the course list
+     * (e.g. "$14"), or null for a free course; {@code thumbnailUrl} may be null.
+     */
+    void sendCourseEnrollmentEmail(String toEmail, String userName, String courseName,
+                                   String thumbnailUrl, String priceText);
+
     /** "Contact Us" notification. Reply-To is the visitor, so "Reply" in the mail client answers them. */
     void sendContactNotificationEmail(String toEmail, ContactDto.Request enquiry);
 }

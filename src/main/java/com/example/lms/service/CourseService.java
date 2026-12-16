@@ -10,6 +10,7 @@ import com.example.lms.entity.User;
 import com.example.lms.exception.ApiException;
 import com.example.lms.repository.CourseRepository;
 import com.example.lms.repository.CoursePurchaseRepository;
+import com.example.lms.repository.CourseInvitationRepository;
 import com.example.lms.repository.EnrollmentRepository;
 import com.example.lms.repository.SectionRepository;
 import com.example.lms.repository.UserRepository;
@@ -51,6 +52,7 @@ public class CourseService {
     private final UserRepository userRepository;
     private final SectionRepository sectionRepository;
     private final EnrollmentRepository enrollmentRepository;
+    private final CourseInvitationRepository invitationRepository;
     private final CoursePurchaseRepository coursePurchaseRepository;
     private final Cloudinary cloudinary;
     private final CourseAccessService courseAccess;
@@ -60,6 +62,7 @@ public class CourseService {
                          UserRepository userRepository,
                          SectionRepository sectionRepository,
                          EnrollmentRepository enrollmentRepository,
+                         CourseInvitationRepository invitationRepository,
                          CoursePurchaseRepository coursePurchaseRepository,
                          Cloudinary cloudinary,
                          CourseAccessService courseAccess,
@@ -68,6 +71,7 @@ public class CourseService {
         this.userRepository = userRepository;
         this.sectionRepository = sectionRepository;
         this.enrollmentRepository = enrollmentRepository;
+        this.invitationRepository = invitationRepository;
         this.coursePurchaseRepository = coursePurchaseRepository;
         this.cloudinary = cloudinary;
         this.courseAccess = courseAccess;
@@ -263,6 +267,7 @@ public class CourseService {
 
         // children first, parent last
         int removedEnrollments = enrollmentRepository.deleteByCourseId(courseId);
+        invitationRepository.deleteByCourseId(courseId);
         int removedSections = sectionRepository.deleteByCourseId(courseId);
         courseCertificateService.deleteForCourse(courseId); // the course's own certificate setup
         courseRepository.deleteById(courseId);

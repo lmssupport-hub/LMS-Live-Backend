@@ -72,4 +72,14 @@ public class EnrollmentController {
         EnrollmentDto.EnrollmentActionResponse result = enrollmentService.unenrollUsers(courseId, request.getUserIds());
         return ResponseEntity.ok(ApiResponse.success("Selected user(s) unenrolled successfully.", result));
     }
+
+    /** More Actions (⋮) -> Resend: sends the course mail again to learners who are still Not Enrolled. */
+    @PostMapping("/enrollments/resend")
+    @PreAuthorize("@perm.can(authentication, 'ENROLLMENT_ENROLL_UNENROLL', 'create')")
+    public ResponseEntity<ApiResponse<EnrollmentDto.EnrollmentActionResponse>> resendNotifications(
+            @PathVariable Long courseId,
+            @Valid @RequestBody EnrollmentDto.UserIdsRequest request) {
+        EnrollmentDto.EnrollmentActionResponse result = enrollmentService.resendNotifications(courseId, request.getUserIds());
+        return ResponseEntity.ok(ApiResponse.success("Notification mail sent again.", result));
+    }
 }

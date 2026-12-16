@@ -2,6 +2,7 @@ package com.example.lms.service;
 
 import com.example.lms.dto.ContactDto;
 import com.example.lms.exception.ApiException;
+import com.example.lms.mail.CourseEnrollmentEmailTemplate;
 import com.example.lms.mail.InviteEmailTemplate;
 import com.example.lms.mail.OtpEmailTemplate;
 import com.example.lms.mail.WelcomeEmailTemplate;
@@ -50,6 +51,7 @@ public class ResendEmailService implements PasswordResetEmailService {
     private final InviteEmailTemplate inviteEmailTemplate;
     private final OtpEmailTemplate otpEmailTemplate;
     private final WelcomeEmailTemplate welcomeEmailTemplate;
+    private final CourseEnrollmentEmailTemplate courseEnrollmentEmailTemplate;
 
     private WebClient webClient;
 
@@ -163,6 +165,38 @@ public class ResendEmailService implements PasswordResetEmailService {
         } catch (Exception e) {
             log.error("Resend welcome email dispatch failed for {}: {}", maskEmail(toEmail), e.getMessage());
             throw new ApiException("Unable to send the welcome email.", HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // Admin picked the learner for a course: a notification only (the learner enrols from his own course list).
+    // Subject carries the course name.
+    @Override
+    public void sendCourseEnrollmentEmail(String toEmail, String userName, String courseName,
+                                          String thumbnailUrl, String priceText) {
+        // A course name with a line break must not be able to break the subject line.
+        String subjectCourse = courseName.replaceAll("[\\r\\n\\p{Cntrl}]+", " ").trim();
+        Map<String, Object> payload = Map.of(
+                "from", fromName + " <" + fromEmail + ">",
+                "to", new String[]{toEmail},
+                "subject", "Course Invitation: " + subjectCourse,
+                "html", courseEnrollmentEmailTemplate.html(userName, courseName, thumbnailUrl, priceText),
+                "text", courseEnrollmentEmailTemplate.text(userName, courseName, priceText)
+        );
+
+        try {
+            webClient.post()
+                    .uri("")
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .bodyValue(payload)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .retryWhen(Retry.backoff(maxRetries, Duration.ofMillis(300))
+                            .filter(this::isRetryable))
+                    .block(Duration.ofMillis(timeoutMs * (maxRetries + 1)));
+        } catch (Exception e) {
+            log.error("Resend course notification email dispatch failed for {}: {}", maskEmail(toEmail), e.getMessage());
+            throw new ApiException("Unable to send the course notification email.", HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 

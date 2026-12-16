@@ -67,10 +67,12 @@ public interface EnrollmentRepository extends JpaRepository<EnrollmentEntity, Lo
             """)
     Page<EnrolledLearnerRow> findEnrolledLearners(@Param("courseId") Long courseId, Pageable pageable);
 
+    long countByCourseId(Long courseId);
+
     // ---------- Enroll User Form ----------
 
     /**
-     * Active learners NOT already enrolled in the course, optionally filtered by name/email.
+     * Active learners NOT already enrolled in (or invited to) the course, optionally filtered by name/email.
      * {@code search} must be non-null (pass "" for none) and pre-escaped with '!' as the escape char.
      */
     @Query("""
@@ -81,6 +83,8 @@ public interface EnrollmentRepository extends JpaRepository<EnrollmentEntity, Lo
               and u.companyAdminId = :organizationId
               and not exists (select 1 from EnrollmentEntity e
                               where e.courseId = :courseId and e.userId = u.id)
+              and not exists (select 1 from CourseInvitationEntity i
+                              where i.courseId = :courseId and i.userId = u.id)
               and (:search = ''
                    or lower(u.firstName) like lower(concat('%', :search, '%')) escape '!'
                    or lower(u.lastName)  like lower(concat('%', :search, '%')) escape '!'
