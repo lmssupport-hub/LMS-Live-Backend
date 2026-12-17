@@ -54,6 +54,12 @@ public class RoleService {
                 .orElseThrow(() -> new ApiException("Role not found.", HttpStatus.NOT_FOUND));
     }
 
+    /** A (non-deleted) team member of THIS company. Same 404 for "missing" and "another company's user". */
+    private User findOwnedUser(Long userId, Long ownerId) {
+        return userRepository.findByIdAndCompanyAdminIdAndDeletedAtIsNull(userId, ownerId)
+                .orElseThrow(() -> new ApiException("User not found.", HttpStatus.NOT_FOUND));
+    }
+
     private static String normalizeName(String name) {
         if (name == null || name.isBlank()) {
             throw new ApiException("Role Name is required.", HttpStatus.BAD_REQUEST);
@@ -65,6 +71,14 @@ public class RoleService {
             throw new ApiException(ROLE_RESERVED, HttpStatus.BAD_REQUEST);
         }
         return normalized;
+    }
+
+    private static RoleDto.UserSummary toSummary(User u) {
+        return new RoleDto.UserSummary(
+                u.getId(),
+                (u.getFirstName() + " " + u.getLastName()).trim(),
+                u.getEmail(),
+                Boolean.TRUE.equals(u.getActive()) ? "Active" : "Inactive");
     }
 
     /* ---------- package-filtered catalog (feeds the Role Permission screen) ---------- */
@@ -172,16 +186,48 @@ public class RoleService {
 
         List<RoleDto.UserSummary> out = new ArrayList<>();
         for (User u : userRepository.findByRoleIdAndCompanyAdminId(id, ownerId)) {
-            out.add(new RoleDto.UserSummary(
-                    u.getId(),
-                    (u.getFirstName() + " " + u.getLastName()).trim(),
-                    u.getEmail(),
-                    Boolean.TRUE.equals(u.getActive()) ? "Active" : "Inactive"));
+            out.add(toSummary(u));
         }
         for (InviteEntity i : inviteRepository.findByRoleIdAndInvitedByAdminIdAndStatus(id, ownerId, "PENDING")) {
             if (!i.isExpired()) out.add(new RoleDto.UserSummary(null, "-", i.getEmail(), "Invited"));
         }
         return out;
+    }
+
+    /**
+     * Assign List > Switch Role. Moves a team member to another ACTIVE role of the same company.
+     * `role` (String) is kept in sync with the role name, like the invite flow does.
+     */
+    @Transactional
+    public RoleDto.UserSummary changeUserRole(Long actorId, Long userId, Long roleId) {
+        Long ownerId = ownerOf(actorId);
+        if (actorId.equals(userId)) {
+            throw new ApiException("You cannot change your own role.", HttpStatus.BAD_REQUEST);
+        }
+        User target = findOwnedUser(userId, ownerId);
+        RoleEntity role = findOwned(roleId, ownerId);
+        if (!"Active".equals(role.getStatus())) {
+            throw new ApiException("This role is inactive. Please choose an active role.", HttpStatus.BAD_REQUEST);
+        }
+        if (roleId.equals(target.getRoleId())) {
+            throw new ApiException("This user already has this role.", HttpStatus.BAD_REQUEST);
+        }
+
+        target.setRoleId(role.getId());
+        target.setRole(role.getName());
+        return toSummary(userRepository.save(target));
+    }
+
+    /** Assign List > Remove. Soft delete (same rules as All Users > Delete), so history stays intact. */
+    @Transactional
+    public void removeUser(Long actorId, Long userId) {
+        Long ownerId = ownerOf(actorId);
+        if (actorId.equals(userId)) {
+            throw new ApiException("You cannot delete your own account.", HttpStatus.BAD_REQUEST);
+        }
+        User target = findOwnedUser(userId, ownerId);
+        UserManagementService.markDeleted(target);
+        userRepository.save(target);
     }
 
     @Transactional(readOnly = true)

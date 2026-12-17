@@ -5,6 +5,7 @@ import com.example.lms.dto.PackageDto;
 import com.example.lms.dto.RoleDto;
 import com.example.lms.service.RoleService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,6 +22,9 @@ import java.util.List;
 public class RoleController {
 
     private final RoleService roleService;
+
+    /** Body of PATCH /api/roles/users/{userId}/role. */
+    public record ChangeUserRoleRequest(@NotNull(message = "Role is required.") Long roleId) {}
 
     /** Features/actions THIS admin's package allows. The Role Permission screen is built from this. */
     @GetMapping("/features")
@@ -67,6 +71,23 @@ public class RoleController {
     public ResponseEntity<List<RoleDto.UserSummary>> users(
             @AuthenticationPrincipal AuthPrincipal principal, @PathVariable Long id) {
         return ResponseEntity.ok(roleService.getUsersByRole(principal.getId(), id));
+    }
+
+    /** Assign List > Switch Role: moves one user to another role of the same company. */
+    @PatchMapping("/users/{userId}/role")
+    public ResponseEntity<RoleDto.UserSummary> changeUserRole(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable Long userId,
+            @Valid @RequestBody ChangeUserRoleRequest request) {
+        return ResponseEntity.ok(roleService.changeUserRole(principal.getId(), userId, request.roleId()));
+    }
+
+    /** Assign List > Remove: deletes the user from the platform (soft delete, same as All Users > Delete). */
+    @DeleteMapping("/users/{userId}")
+    public ResponseEntity<Void> removeUser(
+            @AuthenticationPrincipal AuthPrincipal principal, @PathVariable Long userId) {
+        roleService.removeUser(principal.getId(), userId);
+        return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{id}/status")
