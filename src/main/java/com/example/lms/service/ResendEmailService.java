@@ -4,7 +4,9 @@ import com.example.lms.dto.ContactDto;
 import com.example.lms.exception.ApiException;
 import com.example.lms.mail.CourseEnrollmentEmailTemplate;
 import com.example.lms.mail.InviteEmailTemplate;
+import com.example.lms.mail.OfferEmailTemplate;
 import com.example.lms.mail.OtpEmailTemplate;
+import com.example.lms.mail.SelfEnrollmentEmailTemplate;
 import com.example.lms.mail.WelcomeEmailTemplate;
 import io.netty.channel.ChannelOption;
 import jakarta.annotation.PostConstruct;
@@ -52,6 +54,8 @@ public class ResendEmailService implements PasswordResetEmailService {
     private final OtpEmailTemplate otpEmailTemplate;
     private final WelcomeEmailTemplate welcomeEmailTemplate;
     private final CourseEnrollmentEmailTemplate courseEnrollmentEmailTemplate;
+    private final OfferEmailTemplate offerEmailTemplate;
+    private final SelfEnrollmentEmailTemplate selfEnrollmentEmailTemplate;
 
     private WebClient webClient;
 
@@ -255,6 +259,67 @@ public class ResendEmailService implements PasswordResetEmailService {
         } catch (Exception e) {
             log.error("Resend welcome email dispatch failed for {}: {}", maskEmail(toEmail), e.getMessage());
             throw new ApiException("Unable to send the welcome email.", HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // Learner enrolled himself (free course, or paid course after payment). Subject carries the course name.
+    @Override
+    public void sendSelfEnrollmentEmail(String toEmail, String userName, String courseName,
+                                        String thumbnailUrl, String paidText) {
+        // A course name with a line break must not be able to break the subject line.
+        String subjectCourse = courseName.replaceAll("[\\r\\n\\p{Cntrl}]+", " ").trim();
+        Map<String, Object> payload = Map.of(
+                "from", fromName + " <" + fromEmail + ">",
+                "to", new String[]{toEmail},
+                "subject", "You're enrolled: " + subjectCourse,
+                "html", selfEnrollmentEmailTemplate.html(userName, courseName, thumbnailUrl, paidText),
+                "text", selfEnrollmentEmailTemplate.text(userName, courseName, paidText)
+        );
+
+        try {
+            webClient.post()
+                    .uri("")
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .bodyValue(payload)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .retryWhen(Retry.backoff(maxRetries, Duration.ofMillis(300))
+                            .filter(this::isRetryable))
+                    .block(Duration.ofMillis(timeoutMs * (maxRetries + 1)));
+        } catch (Exception e) {
+            log.error("Resend self-enrollment email dispatch failed for {}: {}", maskEmail(toEmail), e.getMessage());
+            throw new ApiException("Unable to send the enrollment email.", HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // New package created -> special-offer mail to an admin. Same webClient/retry/timeout plumbing as above.
+    @Override
+    public void sendNewPackageOfferEmail(String toEmail, String userName, String packageName) {
+        // A package name is letters only, but a line break must never be able to break the subject line.
+        String subjectName = packageName.replaceAll("[\\r\\n\\p{Cntrl}]+", " ").trim();
+        Map<String, Object> payload = Map.of(
+                "from", fromName + " <" + fromEmail + ">",
+                "to", new String[]{toEmail},
+                "subject", "Special offer: new " + subjectName + " plan on Vativa Hub",
+                "html", offerEmailTemplate.html(userName, packageName),
+                "text", offerEmailTemplate.text(userName, packageName)
+        );
+
+        try {
+            webClient.post()
+                    .uri("")
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .bodyValue(payload)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .retryWhen(Retry.backoff(maxRetries, Duration.ofMillis(300))
+                            .filter(this::isRetryable))
+                    .block(Duration.ofMillis(timeoutMs * (maxRetries + 1)));
+        } catch (Exception e) {
+            log.error("Resend offer email dispatch failed for {}: {}", maskEmail(toEmail), e.getMessage());
+            throw new ApiException("Unable to send the offer email.", HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 

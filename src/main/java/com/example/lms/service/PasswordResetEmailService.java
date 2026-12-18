@@ -26,4 +26,14 @@ public interface PasswordResetEmailService {
 
     /** "Contact Us" notification. Reply-To is the visitor, so "Reply" in the mail client answers them. */
     void sendContactNotificationEmail(String toEmail, ContactDto.Request enquiry);
+
+    /** A new package was created: tells an admin about the new plan (special-offer mail). */
+    void sendNewPackageOfferEmail(String toEmail, String userName, String packageName);
+
+    /**
+     * The learner enrolled himself in a course. {@code paidText} is what he paid (e.g. "$14"), or null for a
+     * free course; {@code thumbnailUrl} may be null.
+     */
+    void sendSelfEnrollmentEmail(String toEmail, String userName, String courseName,
+                                 String thumbnailUrl, String paidText);
 }

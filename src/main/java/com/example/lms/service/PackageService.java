@@ -14,6 +14,7 @@ import com.example.lms.repository.PackagePurchaseRepository;
 import com.example.lms.repository.PackageRepository;
 import com.example.lms.repository.SystemFeatureRepository;
 import com.example.lms.repository.UserRepository;
+import com.example.lms.util.AfterCommit;
 import com.example.lms.util.SearchInput;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -70,6 +71,8 @@ public class PackageService {
     private final PackagePurchaseRepository purchaseRepository;
     /** NEW: latest billing details entered on the Payment page (one row per admin). */
     private final BillingDetailsRepository billingRepository;
+    /** New-package offer mail to every admin. */
+    private final PasswordResetEmailService emailService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final ConcurrentHashMap<String, Instant> recentSubmissions = new ConcurrentHashMap<>();
@@ -266,7 +269,38 @@ public class PackageService {
         mapRequestToEntity(request, entity);
         ensureSingleAutoAssign(entity);
         PackageEntity saved = packageRepository.save(entity);
+        notifyAdminsOfNewPackage(saved);
         return mapEntityToResponse(saved);
+    }
+
+    /**
+     * Mails every active company admin about the new plan. Runs after the commit (a rolled-back package
+     * notifies nobody) and on its own thread; one failed mail never stops the others.
+     * An Inactive package is not on offer yet, so it sends nothing.
+     */
+    private void notifyAdminsOfNewPackage(PackageEntity pkg) {
+        if (!"Active".equalsIgnoreCase(pkg.getStatus())) {
+            return;
+        }
+        List<User> admins = userRepository
+                .findByRoleAndCompanyAdminIdIsNullAndDeletedAtIsNullAndActiveTrue("ADMIN");
+        String packageName = pkg.getName();
+        Long packageId = pkg.getId();
+        List<String[]> recipients = admins.stream()
+                .filter(u -> u.getEmail() != null && !u.getEmail().isBlank())
+                .map(u -> new String[]{u.getEmail(),
+                        u.getFirstName() == null || u.getFirstName().isBlank() ? "there" : u.getFirstName().trim()})
+                .toList();
+
+        AfterCommit.runAsync(() -> {
+            for (String[] r : recipients) {
+                try {
+                    emailService.sendNewPackageOfferEmail(r[0], r[1], packageName);
+                } catch (RuntimeException e) {
+                    log.warn("Offer mail was not sent. packageId={}: {}", packageId, e.getMessage());
+                }
+            }
+        });
     }
 
     @Transactional

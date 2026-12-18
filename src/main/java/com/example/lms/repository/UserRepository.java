@@ -34,6 +34,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // Super Admin > Admins > Export as CSV
     List<User> findByRoleAndCompanyAdminIdIsNullAndDeletedAtIsNullOrderByCreatedAtDescIdAsc(String role);
 
+    // New-package offer mail: every active company ADMIN (never an invited team member, never a deleted one).
+    List<User> findByRoleAndCompanyAdminIdIsNullAndDeletedAtIsNullAndActiveTrue(String role);
+
     // FIXED - role is stored as "Instructor" in DB, not "INSTRUCTOR", so a plain
     // equality match was returning an empty list. IgnoreCase fixes that.
     List<User> findByRoleIgnoreCaseAndActiveTrue(String role);

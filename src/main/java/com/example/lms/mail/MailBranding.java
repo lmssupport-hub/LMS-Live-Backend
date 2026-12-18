@@ -1,5 +1,7 @@
 package com.example.lms.mail;
 
+import jakarta.annotation.PostConstruct;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
@@ -8,6 +10,7 @@ import org.springframework.web.util.HtmlUtils;
  * Shared bits of every branded mail: where the images live (Angular public/imgcomponent/mail)
  * and the "Stay Connected" social icons. Each mail template class uses this instead of repeating it.
  */
+@Slf4j
 @Component
 public class MailBranding {
 
@@ -21,10 +24,24 @@ public class MailBranding {
             @Value("${app.mail.linkedin-url:}") String linkedinUrl,
             @Value("${app.mail.instagram-url:}") String instagramUrl,
             @Value("${app.mail.facebook-url:}") String facebookUrl) {
-        this.assetBaseUrl = assetBaseUrl;
+        // Drop a trailing "/" so "<base>/<file>" never becomes "<base>//<file>".
+        this.assetBaseUrl = assetBaseUrl.replaceAll("/+$", "");
         this.linkedinUrl = linkedinUrl;
         this.instagramUrl = instagramUrl;
         this.facebookUrl = facebookUrl;
+    }
+
+    @PostConstruct
+    void checkAssetBaseUrl() {
+        log.info("Mail images are loaded from: {}", assetBaseUrl);
+        if (assetBaseUrl.contains("localhost") || assetBaseUrl.contains("127.0.0.1")) {
+            log.warn("app.mail.asset-base-url points to localhost. Mail clients cannot load images from it. "
+                    + "Use the public site URL, e.g. https://vativa-lms.netlify.app/imgcomponent/mail");
+        }
+        if (!assetBaseUrl.endsWith("/mail")) {
+            log.warn("app.mail.asset-base-url '{}' does not end with /mail. "
+                    + "The images are in imgcomponent/mail, so they may not load.", assetBaseUrl);
+        }
     }
 
     /** Value for the {{assetBaseUrl}} placeholder. */

@@ -12,6 +12,8 @@ import com.example.lms.exception.ApiException;
 import com.example.lms.exception.RateLimitExceededException;
 import com.example.lms.repository.CoursePurchaseRepository;
 import com.example.lms.repository.EnrollmentRepository;
+import com.example.lms.util.AfterCommit;
+import com.example.lms.util.MoneyText;
 import com.example.lms.util.TaxCalculator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -62,19 +64,22 @@ public class CoursePaymentService {
     private final InvoiceSettingService invoiceSettings;
     private final InvoiceService invoiceService;
     private final CertificateRenewalService renewalService;
+    private final PasswordResetEmailService emailService;
 
     public CoursePaymentService(CourseAccessService courseAccess,
                                 EnrollmentRepository enrollmentRepository,
                                 CoursePurchaseRepository purchaseRepository,
                                 InvoiceSettingService invoiceSettings,
                                 InvoiceService invoiceService,
-                                CertificateRenewalService renewalService) {
+                                CertificateRenewalService renewalService,
+                                PasswordResetEmailService emailService) {
         this.courseAccess = courseAccess;
         this.enrollmentRepository = enrollmentRepository;
         this.purchaseRepository = purchaseRepository;
         this.invoiceSettings = invoiceSettings;
         this.invoiceService = invoiceService;
         this.renewalService = renewalService;
+        this.emailService = emailService;
     }
 
     /** Data for the Payment page's Order Summary. Only a PUBLISHED, PAID course of the caller's own organization. */
@@ -132,6 +137,10 @@ public class CoursePaymentService {
             }
         }
         renewal.ifPresent(renewalService::start);
+        if (!enrolled) {
+            // a certificate-renewal payment is not a new enrollment, so only a first enrollment is mailed
+            notifySelfEnrolled(user, course, MoneyText.dollars(bill.total()));
+        }
 
         // same transaction: purchase + enrollment + invoice (+ next invoice number) are saved together
         Optional<InvoiceEntity> invoice = invoiceService.issueFor(purchase);
@@ -158,6 +167,25 @@ public class CoursePaymentService {
     // ------------------------------------------------------------------
     // helpers
     // ------------------------------------------------------------------
+
+    /** "You are enrolled" mail with the course thumbnail. After the commit, on its own thread; a failure is only logged. */
+    private void notifySelfEnrolled(User user, CourseEntity course, String paidText) {
+        String email = user.getEmail();
+        if (email == null || email.isBlank()) {
+            return;
+        }
+        String name = user.getFirstName() == null || user.getFirstName().isBlank() ? "there" : user.getFirstName().trim();
+        String courseName = course.getName();
+        String thumbnailUrl = course.getThumbnailUrl();
+        Long courseId = course.getId();
+        AfterCommit.runAsync(() -> {
+            try {
+                emailService.sendSelfEnrollmentEmail(email, name, courseName, thumbnailUrl, paidText);
+            } catch (RuntimeException e) {
+                log.warn("Self-enrollment mail was not sent. courseId={}: {}", courseId, e.getMessage());
+            }
+        });
+    }
 
     private CourseEntity requirePayableCourse(User user, Long courseId) {
         if (!courseAccess.canViewCourseList(user)) {

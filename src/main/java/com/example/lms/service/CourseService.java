@@ -8,6 +8,7 @@ import com.example.lms.entity.EnrollmentEntity;
 import com.example.lms.entity.EnrollmentStatus;
 import com.example.lms.entity.User;
 import com.example.lms.exception.ApiException;
+import com.example.lms.util.AfterCommit;
 import com.example.lms.repository.CourseRepository;
 import com.example.lms.repository.CoursePurchaseRepository;
 import com.example.lms.repository.CourseInvitationRepository;
@@ -57,6 +58,7 @@ public class CourseService {
     private final Cloudinary cloudinary;
     private final CourseAccessService courseAccess;
     private final CourseCertificateService courseCertificateService;
+    private final PasswordResetEmailService emailService;
 
     public CourseService(CourseRepository courseRepository,
                          UserRepository userRepository,
@@ -66,7 +68,8 @@ public class CourseService {
                          CoursePurchaseRepository coursePurchaseRepository,
                          Cloudinary cloudinary,
                          CourseAccessService courseAccess,
-                         CourseCertificateService courseCertificateService) {
+                         CourseCertificateService courseCertificateService,
+                         PasswordResetEmailService emailService) {
         this.courseRepository = courseRepository;
         this.userRepository = userRepository;
         this.sectionRepository = sectionRepository;
@@ -76,6 +79,7 @@ public class CourseService {
         this.cloudinary = cloudinary;
         this.courseAccess = courseAccess;
         this.courseCertificateService = courseCertificateService;
+        this.emailService = emailService;
     }
 
     @Transactional
@@ -186,10 +190,31 @@ public class CourseService {
             } catch (DataIntegrityViolationException e) {
                 throw new ApiException("You are already enrolled in this course. Please refresh.", HttpStatus.CONFLICT);
             }
+            // free course, or a paid one he already bought: no payment sentence in the mail
+            notifySelfEnrolled(user, course);
         }
         String status = enrollmentRepository.findByCourseIdAndUserId(courseId, user.getId())
                 .map(CourseService::statusName).orElse(EnrollmentStatus.NOT_STARTED.name());
         return toResponse(course, true, status);
+    }
+
+    /** "You are enrolled" mail with the course thumbnail. After the commit, on its own thread; a failure is only logged. */
+    private void notifySelfEnrolled(User user, CourseEntity course) {
+        String email = user.getEmail();
+        if (email == null || email.isBlank()) {
+            return;
+        }
+        String name = user.getFirstName() == null || user.getFirstName().isBlank() ? "there" : user.getFirstName().trim();
+        String courseName = course.getName();
+        String thumbnailUrl = course.getThumbnailUrl();
+        Long courseId = course.getId();
+        AfterCommit.runAsync(() -> {
+            try {
+                emailService.sendSelfEnrollmentEmail(email, name, courseName, thumbnailUrl, null);
+            } catch (RuntimeException e) {
+                log.warn("Self-enrollment mail was not sent. courseId={}: {}", courseId, e.getMessage());
+            }
+        });
     }
 
     /**
