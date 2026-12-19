@@ -2,6 +2,7 @@ package com.example.lms.service;
 
 import com.example.lms.dto.ContactDto;
 import com.example.lms.exception.ApiException;
+import com.example.lms.mail.CertificateIssuedEmailTemplate;
 import com.example.lms.mail.CourseEnrollmentEmailTemplate;
 import com.example.lms.mail.InviteEmailTemplate;
 import com.example.lms.mail.OfferEmailTemplate;
@@ -56,6 +57,7 @@ public class ResendEmailService implements PasswordResetEmailService {
     private final CourseEnrollmentEmailTemplate courseEnrollmentEmailTemplate;
     private final OfferEmailTemplate offerEmailTemplate;
     private final SelfEnrollmentEmailTemplate selfEnrollmentEmailTemplate;
+    private final CertificateIssuedEmailTemplate certificateIssuedEmailTemplate;
 
     private WebClient webClient;
 
@@ -201,6 +203,36 @@ public class ResendEmailService implements PasswordResetEmailService {
         } catch (Exception e) {
             log.error("Resend course notification email dispatch failed for {}: {}", maskEmail(toEmail), e.getMessage());
             throw new ApiException("Unable to send the course notification email.", HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // The learner completed a course: "your certificate is ready" mail with the course thumbnail.
+    @Override
+    public void sendCertificateIssuedEmail(String toEmail, String userName, String courseName, String thumbnailUrl) {
+        // A course name with a line break must not be able to break the subject line.
+        String subjectCourse = courseName.replaceAll("[\\r\\n\\p{Cntrl}]+", " ").trim();
+        Map<String, Object> payload = Map.of(
+                "from", fromName + " <" + fromEmail + ">",
+                "to", new String[]{toEmail},
+                "subject", "Certificate Issued: " + subjectCourse,
+                "html", certificateIssuedEmailTemplate.html(userName, courseName, thumbnailUrl),
+                "text", certificateIssuedEmailTemplate.text(userName, courseName)
+        );
+
+        try {
+            webClient.post()
+                    .uri("")
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .bodyValue(payload)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .retryWhen(Retry.backoff(maxRetries, Duration.ofMillis(300))
+                            .filter(this::isRetryable))
+                    .block(Duration.ofMillis(timeoutMs * (maxRetries + 1)));
+        } catch (Exception e) {
+            log.error("Resend certificate email dispatch failed for {}: {}", maskEmail(toEmail), e.getMessage());
+            throw new ApiException("Unable to send the certificate email.", HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 

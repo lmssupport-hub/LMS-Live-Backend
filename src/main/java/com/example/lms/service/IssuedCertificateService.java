@@ -13,6 +13,7 @@ import com.example.lms.repository.CourseRepository;
 import com.example.lms.repository.EnrollmentRepository;
 import com.example.lms.repository.IssuedCertificateRepository;
 import com.example.lms.repository.OrganizationDetailsRepository;
+import com.example.lms.util.AfterCommit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -42,6 +43,9 @@ public class IssuedCertificateService {
 
     private static final Logger log = LoggerFactory.getLogger(IssuedCertificateService.class);
 
+    /** A certificate issued for a course completed within this many days is announced by mail. */
+    private static final int MAIL_WINDOW_DAYS = 7;
+
     private final CourseAccessService courseAccess;
     private final EnrollmentRepository enrollmentRepository;
     private final CourseRepository courseRepository;
@@ -50,6 +54,7 @@ public class IssuedCertificateService {
     private final CourseCertificateService courseCertificateService;
     private final CertificateHistoryRepository historyRepository;
     private final CertificateRenewalService renewalService;
+    private final PasswordResetEmailService emailService;
 
     public IssuedCertificateService(CourseAccessService courseAccess,
                                     EnrollmentRepository enrollmentRepository,
@@ -58,7 +63,8 @@ public class IssuedCertificateService {
                                     IssuedCertificateRepository certificateRepository,
                                     CourseCertificateService courseCertificateService,
                                     CertificateHistoryRepository historyRepository,
-                                    CertificateRenewalService renewalService) {
+                                    CertificateRenewalService renewalService,
+                                    PasswordResetEmailService emailService) {
         this.courseAccess = courseAccess;
         this.enrollmentRepository = enrollmentRepository;
         this.courseRepository = courseRepository;
@@ -67,6 +73,7 @@ public class IssuedCertificateService {
         this.courseCertificateService = courseCertificateService;
         this.historyRepository = historyRepository;
         this.renewalService = renewalService;
+        this.emailService = emailService;
     }
 
     /** The caller's certificates, newest first (issues any that are missing first). */
@@ -155,9 +162,33 @@ public class IssuedCertificateService {
             if (existing != null) {
                 archive(existing);
             }
-            issue(existing != null ? existing : new IssuedCertificateEntity(), learner, course,
-                    enrollment.getCompletedAt() != null ? enrollment.getCompletedAt() : LocalDateTime.now());
+            LocalDateTime completedAt = enrollment.getCompletedAt() != null ? enrollment.getCompletedAt() : LocalDateTime.now();
+            issue(existing != null ? existing : new IssuedCertificateEntity(), learner, course, completedAt);
+            // Only a recent completion is mailed: courses completed long before this mail existed
+            // get their certificate silently instead of one mail per old course.
+            if (completedAt.isAfter(LocalDateTime.now().minusDays(MAIL_WINDOW_DAYS))) {
+                notifyCertificateIssued(learner, course);
+            }
         }
+    }
+
+    /** "Certificate issued" mail with the course thumbnail. After the commit, on its own thread; a failure is only logged. */
+    private void notifyCertificateIssued(User learner, CourseEntity course) {
+        String email = learner.getEmail();
+        if (email == null || email.isBlank()) {
+            return;
+        }
+        String name = learner.getFirstName() == null || learner.getFirstName().isBlank() ? "there" : learner.getFirstName().trim();
+        String courseName = course.getName();
+        String thumbnailUrl = course.getThumbnailUrl();
+        Long courseId = course.getId();
+        AfterCommit.runAsync(() -> {
+            try {
+                emailService.sendCertificateIssuedEmail(email, name, courseName, thumbnailUrl);
+            } catch (RuntimeException e) {
+                log.warn("Certificate mail was not sent. courseId={}: {}", courseId, e.getMessage());
+            }
+        });
     }
 
     private static boolean renewalCompleted(IssuedCertificateEntity c, EnrollmentEntity enrollment) {

@@ -36,4 +36,7 @@ public interface PasswordResetEmailService {
      */
     void sendSelfEnrollmentEmail(String toEmail, String userName, String courseName,
                                  String thumbnailUrl, String paidText);
+
+    /** The learner completed a course and his certificate was issued. {@code thumbnailUrl} may be null. */
+    void sendCertificateIssuedEmail(String toEmail, String userName, String courseName, String thumbnailUrl);
 }
