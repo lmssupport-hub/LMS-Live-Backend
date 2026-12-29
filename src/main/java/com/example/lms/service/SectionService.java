@@ -23,7 +23,11 @@ public class SectionService {
     private final SectionRepository sectionRepository;
     private final CourseAccessService courseAccess;
 
-    public SectionService(SectionRepository sectionRepository, CourseAccessService courseAccess) {
+    private final ContentProgressService contentProgress;
+
+    public SectionService(SectionRepository sectionRepository, CourseAccessService courseAccess,
+                          ContentProgressService contentProgress) {
+        this.contentProgress = contentProgress;
         this.sectionRepository = sectionRepository;
         this.courseAccess = courseAccess;
     }
@@ -52,11 +56,17 @@ public class SectionService {
     }
 
     @Transactional(readOnly = true)
-    public List<SectionDto.SectionResponse> getAllSections(Long courseId) {
+    public List<SectionDto.SectionResponse> getAllSections(Long courseId, boolean withSubSections) {
         courseAccess.requireReadableCourse(courseId);
         return sectionRepository.findByCourseIdOrderBySectionOrderAsc(courseId)
                 .stream()
-                .map(this::toResponse)
+                .map(section -> {
+                    SectionDto.SectionResponse response = toResponse(section);
+                    if (withSubSections) {
+                        response.setSubSections(subSectionsOf(section.getId()));
+                    }
+                    return response;
+                })
                 .toList();
     }
 
@@ -136,6 +146,13 @@ public class SectionService {
         return sectionRepository.findByIdAndCourseId(sectionId, courseId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Section not found with id: " + sectionId + " in course: " + courseId));
+    }
+
+    /** Same items that learner progress counts: e-books, multimedia, then quizzes that have questions. */
+    private List<SectionDto.SubSection> subSectionsOf(Long sectionId) {
+        return contentProgress.itemsOfSection(sectionId, Map.of()).stream()
+                .map(i -> new SectionDto.SubSection(i.getItemId(), i.getName(), i.getItemType()))
+                .toList();
     }
 
     private String validateAndNormalizeName(String rawName) {

@@ -41,6 +41,8 @@ public class SectionDto {
         private Integer sectionOrder;
         private LocalDateTime createdAt;
         private LocalDateTime updatedAt;
+        /** Null unless the caller asked for it (?withSubSections=true). */
+        private List<SubSection> subSections;
 
         public SectionResponse() {
         }
@@ -102,6 +104,14 @@ public class SectionDto {
             this.updatedAt = updatedAt;
         }
 
+        public List<SubSection> getSubSections() {
+            return subSections;
+        }
+
+        public void setSubSections(List<SubSection> subSections) {
+            this.subSections = subSections;
+        }
+
         public static Builder builder() {
             return new Builder();
         }
@@ -148,6 +158,10 @@ public class SectionDto {
                 return new SectionResponse(this);
             }
         }
+    }
+
+    // One row under a module on Course Preview: type = EBOOK | MULTIMEDIA | QUIZ
+    public record SubSection(Long id, String name, String type) {
     }
 
     // Reorder body

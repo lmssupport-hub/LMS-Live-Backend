@@ -35,8 +35,9 @@ public class SectionController {
     // Reads stay open to every authenticated user.
     @GetMapping
     public ResponseEntity<SectionDto.ApiResponse<List<SectionDto.SectionResponse>>> getAllSections(
-            @PathVariable Long courseId) {
-        List<SectionDto.SectionResponse> sections = sectionService.getAllSections(courseId);
+            @PathVariable Long courseId,
+            @RequestParam(defaultValue = "false") boolean withSubSections) {
+        List<SectionDto.SectionResponse> sections = sectionService.getAllSections(courseId, withSubSections);
         return ResponseEntity.ok(SectionDto.ApiResponse.success("Sections fetched successfully.", sections));
     }
 
