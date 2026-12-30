@@ -270,6 +270,7 @@ public class ProfileService {
                 .email(u.getEmail())
                 .role(u.getRole())
                 .active(Boolean.TRUE.equals(u.getActive()))
+                .status(UserManagementService.statusOf(u, java.time.LocalDate.now()))
                 .department(u.getDepartment())
                 .countryCode(u.getCountryCode())
                 .phoneNumber(u.getPhoneNumber())
