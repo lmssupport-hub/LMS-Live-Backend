@@ -569,6 +569,46 @@ public class PackageService {
         failedPayments.remove(key);
     }
 
+    /** Online banking: fails early (before any bank login) if this user cannot buy this package. */
+    @Transactional(readOnly = true)
+    public void requirePurchasable(Long userId, Long packageId) {
+        requireBuyer(userId);
+        requirePublishedPackage(packageId);
+    }
+
+    /**
+     * Online banking: assigns the package AFTER OnlineBankingService has verified the OTP.
+     * Never call this from a controller - it does not check any payment itself.
+     */
+    @Transactional
+    public PackageDto.MySubscription completeVerifiedPurchase(Long userId, Long packageId,
+                                                              PackageDto.BillingRequest billing) {
+        User user = requireBuyer(userId);
+        PackageEntity pkg = requirePublishedPackage(packageId);
+        saveBillingDetails(user, billing);
+        applyPackage(user, pkg);
+        userRepository.save(user);
+        return getMySubscription(userId);
+    }
+
+    private User requireBuyer(Long userId) {
+        if (userId == null) {
+            throw new ApiException("Authentication is required to access this resource.", HttpStatus.UNAUTHORIZED);
+        }
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException("Admin not found", HttpStatus.NOT_FOUND));
+        if (!isPackageGatedAdmin(user)) {
+            throw new ApiException("Only company admin accounts can buy a package.", HttpStatus.FORBIDDEN);
+        }
+        return user;
+    }
+
+    private PackageEntity requirePublishedPackage(Long packageId) {
+        return packageRepository.findById(packageId)
+                .filter(p -> isVisibleToAdmin(p, null))
+                .orElseThrow(() -> new ApiException("Package not found", HttpStatus.NOT_FOUND));
+    }
+
     private void verifyTestPayment(String payerKey, PackageDto.PurchaseRequest request) {
         if (!paymentTestMode) {
             // No real gateway connected and test mode is off -> never grant a package for free.
